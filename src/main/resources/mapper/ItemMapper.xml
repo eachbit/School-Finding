@@ -24,6 +24,12 @@
         <if test="keyword != null and keyword != ''">
             AND (i.title LIKE CONCAT('%', #{keyword}, '%') OR i.description LIKE CONCAT('%', #{keyword}, '%'))
         </if>
+        <if test="dates.startInclusive != null">
+            AND i.happen_time &gt;= #{dates.startInclusive}
+        </if>
+        <if test="dates.endExclusive != null">
+            AND i.happen_time &lt; #{dates.endExclusive}
+        </if>
     </sql>
 
     <insert id="insert" parameterType="com.project.pojo.Item" useGeneratedKeys="true" keyProperty="id">
@@ -167,6 +173,44 @@
           AND status = 'PUBLIC'
         ORDER BY id DESC
         LIMIT #{offset}, #{limit}
+    </select>
+
+    <sql id="typedPublication">
+        SELECT 1 FROM op_log l
+        WHERE l.target_type = 'ITEM' AND l.target_id = i.id
+          AND l.action = 'ITEM_REVIEW'
+    </sql>
+
+    <select id="selectFoundTrend" resultType="com.project.vo.FoundTrendVO">
+        SELECT DATE(i.created_at) AS publication_date, COUNT(*) AS published_count,
+               SUM(CASE WHEN i.status = 'CLAIMED' OR EXISTS (
+                   SELECT 1 FROM claim c WHERE c.item_id = i.id AND c.status = 'HANDED'
+               ) THEN 1 ELSE 0 END) AS completed_count
+        FROM item i
+        WHERE 1=1
+        <if test="dates.startInclusive != null">
+            AND i.created_at &gt;= #{dates.startInclusive}
+        </if>
+        <if test="dates.endExclusive != null">
+            AND i.created_at &lt; #{dates.endExclusive}
+        </if>
+        AND (
+            EXISTS (<include refid="typedPublication"/> AND l.item_type = 'FOUND')
+            OR (i.type = 'FOUND' AND (
+                i.status IN ('PUBLIC', 'CLOSED', 'CLAIMED')
+                OR (NOT EXISTS (<include refid="typedPublication"/> AND l.item_type IS NOT NULL) AND (
+                    EXISTS (
+                        SELECT 1 FROM op_log l
+                        WHERE l.target_type = 'ITEM' AND l.target_id = i.id
+                          AND ((l.action = 'ITEM_REVIEW' AND l.opinion LIKE '审核通过：%')
+                                OR l.action IN ('ITEM_CLOSE', 'ITEM_REOPEN'))
+                    )
+                    OR EXISTS (SELECT 1 FROM claim c WHERE c.item_id = i.id)
+                ))
+            ))
+        )
+        GROUP BY DATE(i.created_at)
+        ORDER BY publication_date
     </select>
 
     <select id="countByStatusAndType" resultType="long">

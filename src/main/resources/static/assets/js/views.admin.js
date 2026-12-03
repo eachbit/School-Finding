@@ -3,11 +3,12 @@
  * 数据概览 / 信息审核 / 认领处理（审核、撤销、交接）/ 操作日志
  */
 
-import { api, toast, go, openModal, confirmBox, promptBox, bindPager, errorState } from './core.js';
+import { api, toast, go, openModal, confirmBox, promptBox, bindPager, buildQuery, errorState } from './core.js';
+import { evidenceButton, openEvidencePreview } from './claim-evidence.js';
 import {
     esc, escLines, fmtTime, relTime, typePill, typeText, itemStatusPill, claimStatusPill,
     loadingHtml, pagerHtml, actionLabel, TARGET_LABEL, itemStatusText, itemImage,
-    statusChips, workspaceHeader, workspaceEmpty
+    statusChips, workspaceHeader, workspaceEmpty, dateRangeFields, bindDateRange
 } from './tpl.js';
 
 const str = v => (v === null || v === undefined ? '' : String(v).trim());
@@ -55,28 +56,42 @@ function distribution(title, values) {
 export async function dashboardView(ctx) {
     const el = ctx.el;
     const header = adminHeader(el, '#/admin', '管理工作台', '集中处理发布审核、认领核验和线下交接。');
-    el.innerHTML = header + loadingHtml('正在汇总数据…');
+    const { startDate = '', endDate = '' } = ctx.query;
+    el.innerHTML = header +
+        '<form class="toolbar dashboard-filter" id="dashboard-filter">' +
+        dateRangeFields(startDate, endDate, '发布日期') +
+        '<div class="filter-actions"><button class="btn btn-primary" type="submit">应用日期</button>' +
+        '<a class="btn btn-ghost" href="#/admin">查看全部日期</a></div></form>' +
+        '<div class="workspace-content" id="dashboard-results">' + loadingHtml('正在汇总数据…') + '</div>';
+    const form = el.querySelector('#dashboard-filter');
+    bindDateRange(form);
+    form.addEventListener('submit', event => {
+        event.preventDefault();
+        go('/admin' + buildQuery({ startDate: form.startDate.value, endDate: form.endDate.value }));
+    });
+    const area = el.querySelector('#dashboard-results');
 
     let stats;
     let logs;
     try {
         const result = await Promise.all([
-            api('/api/admin/statistics'),
+            api('/api/admin/statistics', { query: { startDate, endDate } }),
             api('/api/admin/logs', { query: { limit: 6 } })
         ]);
         stats = result[0];
         logs = result[1];
     } catch (err) {
-        el.innerHTML = header + errorState(err.message);
+        area.innerHTML = errorState(err.message);
         return;
     }
 
-    el.innerHTML = header + '<div class="workspace-content">' +
+    area.innerHTML = completionOverview(stats) +
+        '<section class="dashboard-tasks"><h2>当前业务状态</h2>' +
         '<div class="stats admin-stats">' +
         dashboardStat('#/admin/claims?status=PENDING', '待审核认领', stats.pendingClaimCount, '处理待审申请', 'pending') +
         dashboardStat('#/admin/items?status=PUBLIC&type=FOUND', '已公开拾物', stats.publicFoundCount, '查看公开记录', 'public') +
         dashboardStat('#/admin/items?status=CLAIMED&type=FOUND', '已领取拾物', stats.claimedFoundCount, '查看已交接记录', 'handed') +
-        '</div>' +
+        '</div></section>' +
         '<div class="analytics-grid">' + distribution('物品类别分布', stats.categoryCounts) + distribution('校园地点分布', stats.locationCounts) + '</div>' +
 
         '<div class="detail admin-overview">' +
@@ -95,7 +110,37 @@ export async function dashboardView(ctx) {
         '<a class="btn btn-primary" href="#/admin/items?status=PENDING">审核待审信息</a>' +
         '<a class="btn btn-ghost" href="#/admin/claims?status=PENDING">处理待审认领</a>' +
         '<a class="btn btn-ghost" href="#/admin/claims?status=APPROVED">确认交接</a>' +
-        '</div></section></aside></div></div>';
+        '</div></section></aside></div>';
+}
+
+const percentNumber = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 2 });
+
+function completionOverview(stats) {
+    const { completionRate, eligibleFoundCount, completedFoundCount, trend = [] } = stats;
+    const percent = completionRate == null ? '—' : percentNumber.format(completionRate) + '%';
+    const ratio = eligibleFoundCount == null || completedFoundCount == null
+        ? '暂无统计数据'
+        : '已交接 ' + completedFoundCount + ' 件，共 ' + eligibleFoundCount + ' 件纳入统计';
+    return '<section class="card completion-overview" aria-labelledby="completion-title">' +
+        '<div class="card-head"><div><h2 class="card-title" id="completion-title">拾物找回情况</h2>' +
+        '<p class="small muted">按发布日期筛选曾审核公开的拾物，同一物品只计一次。交接状态截至查询时。</p></div></div>' +
+        '<div class="card-body completion-body">' +
+        '<div class="completion-kpi"><span>找回完成率</span><strong>' + percent + '</strong><p>' + ratio + '</p></div>' +
+        '<div class="completion-trend"><h3>按发布日期</h3>' + completionTrend(trend) + '</div></div></section>';
+}
+
+function completionTrend(trend) {
+    if (!trend.length) return '<p class="note">这个日期范围内暂无可统计的拾物。</p>';
+    const maximum = trend.reduce((peak, row) => Math.max(peak, row.publishedCount, row.completedCount), 1);
+    const rows = trend.map(({ date, publishedCount, completedCount }) =>
+        '<tr><th scope="row">' + esc(date) + '</th>' +
+        '<td><span class="trend-bars" aria-hidden="true">' +
+        '<i style="--bar:' + (publishedCount / maximum * 100) + '%"></i>' +
+        '<i style="--bar:' + (completedCount / maximum * 100) + '%"></i></span></td>' +
+        '<td>' + esc(publishedCount) + '</td><td>' + esc(completedCount) + '</td></tr>').join('');
+    return '<div class="trend-scroll" role="region" aria-label="每日发布和已交接趋势" tabindex="0">' +
+        '<table class="trend-table"><thead><tr><th scope="col">发布日期</th><th scope="col">趋势</th>' +
+        '<th scope="col">发布</th><th scope="col">已交接</th></tr></thead><tbody>' + rows + '</tbody></table></div>';
 }
 
 function dashboardStat(href, title, value, action, tone) {
@@ -578,6 +623,7 @@ async function openClaimModal(id, reload) {
             block('物品隐藏特征', claim.itemHiddenFeature, '未设置') +
             block('验证参考答案', claim.itemVerifyAnswer, '未设置') +
             '</div>' +
+            (claim.evidenceId == null ? '' : '<div class="evidence-actions">' + evidenceButton(claim.evidenceId) + '</div>') +
             (claim.itemVerifyQuestion
                 ? '<div class="note"><div><strong>验证问题：</strong>' + esc(claim.itemVerifyQuestion) + '</div></div>'
                 : '') +
@@ -588,6 +634,7 @@ async function openClaimModal(id, reload) {
                 const btn = panel.querySelector(sel);
                 if (btn) btn.addEventListener('click', fn);
             };
+            bind('[data-evidence-id]', event => openEvidencePreview(event.currentTarget.dataset.evidenceId));
             bind('[data-pass]', async () => {
                 close();
                 await approveClaim(claim.id, reload);

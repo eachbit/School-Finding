@@ -31,6 +31,7 @@ class HealthControllerTest {
         assertEquals(200, response.getStatusCode().value());
         assertEquals("UP", response.getBody().getData().get("database"));
         verify(jdbc).queryForList(argThat(sql -> sql.contains("image_url") && sql.contains("uploaded_image")
-                && sql.contains("claim") && sql.contains("op_log") && sql.contains("sys_user")));
+                && sql.contains("claim") && sql.contains("op_log") && sql.contains("sys_user")
+                && sql.contains("claim_evidence") && sql.contains("e.content_type")));
     }
 }

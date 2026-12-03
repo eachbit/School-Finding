@@ -56,14 +56,14 @@ class MatchScoreTest {
     }
 
     @Test
-    @DisplayName("样例4：标题部分重合、地点不同 -> 刚好 62 分（≥60 的边界样例）")
-    void sample4_boundaryOver60() {
+    @DisplayName("样例4：标题部分重合、地点不同 -> 57 分（低于默认阈值）")
+    void sample4_belowDefaultThreshold() {
         Item lost = item("LOST", "学生卡 姓名张伟", "证件", "第一食堂", null, 0);
         Item found = item("FOUND", "捡到一张学生卡", "证件", "图书馆总服务台", null, 10);
 
         ScoreResult sr = MatchService.score(lost, found);
 
-        assertEquals(62, sr.score);
+        assertEquals(57, sr.score);
         assertTrue(sr.reasons.toString().contains("标题关键词重合度 40%"));
         System.out.println("样例4 分数=" + sr.score + " 理由=" + sr.reasons);
     }
@@ -82,16 +82,31 @@ class MatchScoreTest {
     }
 
     @Test
-    @DisplayName("样例6：颜色未知不得分也不重新归一化 -> 仍是 100 分")
+    @DisplayName("样例6：颜色未知不得分也不重新归一化 -> 90 分")
     void sample6_colorUnknown() {
         Item lost = item("LOST", "雨伞", "雨具", "体育馆门口", null, 0);
         Item found = item("FOUND", "雨伞", "雨具", "体育馆门口", "黑色", 2);
 
         ScoreResult sr = MatchService.score(lost, found);
 
-        assertEquals(100, sr.score);
+        assertEquals(90, sr.score);
         assertTrue(sr.reasons.toString().contains("颜色未知，不计分"));
         System.out.println("样例6 分数=" + sr.score + " 理由=" + sr.reasons);
+    }
+
+    @Test
+    void colorAddsTenPointsAndUnknownValuesNeverMatch() {
+        Item lost = item("LOST", "雨伞", "雨具", "图书馆", " BLACK ", 0);
+        Item found = item("FOUND", "雨伞", "雨具", "图书馆", "black", 0);
+        ScoreResult withColor = MatchService.score(lost, found);
+        assertEquals(100, withColor.score);
+        assertTrue(withColor.reasons.stream().anyMatch(reason -> reason.startsWith("颜色相同") && reason.endsWith("+10")));
+
+        found.setColor("未知");
+        lost.setColor(" 未知 ");
+        assertEquals(90, MatchService.score(lost, found).score);
+        found.setHappenTime(null);
+        assertEquals(80, MatchService.score(lost, found).score);
     }
 
     private Item item(String type, String title, String category, String location, String color, int hoursOffset) {

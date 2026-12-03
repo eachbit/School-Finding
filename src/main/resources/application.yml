@@ -45,6 +45,8 @@ springdoc:
 app:
   upload:
     directory: ${UPLOAD_DIRECTORY:.local/uploads}
+  match:
+    min-score: ${MATCH_MIN_SCORE:60}
   token:
 
     expire-hours: 24

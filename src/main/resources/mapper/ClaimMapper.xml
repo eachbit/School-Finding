@@ -9,7 +9,7 @@
         c.id, c.item_id, i.title AS item_title, i.type AS item_type, i.status AS item_status,
         c.applicant_id, au.username AS applicant_name, c.proof, c.answer, c.status, c.review_opinion,
         c.reviewer_id, ru.username AS reviewer_name, c.handover_by, hb.username AS handover_by_name,
-        c.created_at, c.updated_at
+        c.created_at, c.updated_at, e.id AS evidence_id
     </sql>
 
     <sql id="claimVoItemSecret">
@@ -20,6 +20,7 @@
     <sql id="claimJoins">
         FROM claim c
         LEFT JOIN item i ON i.id = c.item_id
+        LEFT JOIN claim_evidence e ON e.claim_id = c.id AND e.owner_id = c.applicant_id
         LEFT JOIN sys_user au ON au.id = c.applicant_id
         LEFT JOIN sys_user ru ON ru.id = c.reviewer_id
         LEFT JOIN sys_user hb ON hb.id = c.handover_by

@@ -1,6 +1,7 @@
 package com.project.vo;
 
 import com.fasterxml.jackson.annotation.JsonFormat;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
 
@@ -33,6 +34,10 @@ public class ClaimVO {
 
     @Schema(description = "验证问题回答")
     private String answer;
+
+    @JsonInclude(JsonInclude.Include.ALWAYS)
+    @Schema(description = "凭证编号，未上传时为 null")
+    private String evidenceId;
 
     private String status;
 

@@ -27,7 +27,7 @@ public class ClaimController {
         this.claimService = claimService;
     }
 
-    @Operation(summary = "提交认领申请（需填写证明文字 + 验证问题答案）")
+    @Operation(summary = "提交认领申请（文字证明、验证问题答案及可选图片凭证）")
     @PostMapping("/items/{id}/claims")
     public Result<ClaimVO> submit(@PathVariable Long id, @Valid @RequestBody ClaimRequest req) {
         return Result.ok(claimService.submit(id, req));

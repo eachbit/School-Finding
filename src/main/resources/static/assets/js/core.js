@@ -92,7 +92,7 @@ export function buildQuery(query = {}) {
  * @returns {Promise<any>} data 部分
  */
 export async function api(path, options = {}) {
-    const { method = 'GET', query, body } = options;
+    const { method = 'GET', query, body, signal } = options;
     const isFormData = body instanceof FormData;
     const headers = { Accept: 'application/json' };
     const token = session.token;
@@ -104,6 +104,7 @@ export async function api(path, options = {}) {
         res = await fetch(path + buildQuery(query), {
             method,
             headers,
+            signal,
             body: body === undefined ? undefined : (isFormData ? body : JSON.stringify(body))
         });
     } catch (e) {
@@ -153,6 +154,9 @@ export function toast(message, type = 'ok') {
 const modalStack = [];
 
 if (typeof document !== 'undefined') {
+    window.addEventListener('hashchange', () => {
+        while (modalStack.length) modalStack[modalStack.length - 1]();
+    });
     document.addEventListener('keydown', e => {
         if (e.key !== 'Escape') return;
         const top = modalStack[modalStack.length - 1];

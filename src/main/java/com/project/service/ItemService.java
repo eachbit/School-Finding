@@ -3,6 +3,7 @@ package com.project.service;
 import com.project.auth.LoginUser;
 import com.project.auth.UserContext;
 import com.project.common.BizException;
+import com.project.common.DateRange;
 import com.project.common.PageResult;
 import com.project.common.PageUtil;
 import com.project.common.Statuses;
@@ -45,14 +46,15 @@ public class ItemService {
         return itemMapper.selectVOById(item.getId(), true);
     }
 
+    @Transactional(readOnly = true)
     public PageResult<ItemVO> publicList(String type, String category, String location,
-                                         String keyword, Integer page, Integer size) {
+                                         String keyword, DateRange dates, Integer page, Integer size) {
         int p = PageUtil.page(page);
         int s = PageUtil.size(size);
-        long total = itemMapper.countPublic(type, category, location, keyword);
+        long total = itemMapper.countPublic(type, category, location, keyword, dates);
         List<ItemVO> records = total == 0
                 ? List.of()
-                : itemMapper.selectPublicPage(type, category, location, keyword, PageUtil.offset(p, s), s);
+                : itemMapper.selectPublicPage(type, category, location, keyword, dates, PageUtil.offset(p, s), s);
         return PageResult.of(total, p, s, records);
     }
 
@@ -153,7 +155,8 @@ public class ItemService {
         String newStatus = pass ? Statuses.ITEM_PUBLIC : Statuses.ITEM_REJECTED;
         itemMapper.updateStatus(id, newStatus, opinion);
         logService.record(admin, Statuses.LOG_ITEM_REVIEW, "ITEM", id,
-                (pass ? "审核通过：" : "审核驳回：") + (opinion == null ? "" : opinion));
+                (pass ? "审核通过：" : "审核驳回：") + (opinion == null ? "" : opinion),
+                pass ? item.getType() : null);
         return itemMapper.selectVOById(id, true);
     }
 

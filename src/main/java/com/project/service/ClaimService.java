@@ -23,11 +23,14 @@ public class ClaimService {
     private final ClaimMapper claimMapper;
     private final ItemMapper itemMapper;
     private final LogService logService;
+    private final ClaimEvidenceService evidenceService;
 
-    public ClaimService(ClaimMapper claimMapper, ItemMapper itemMapper, LogService logService) {
+    public ClaimService(ClaimMapper claimMapper, ItemMapper itemMapper, LogService logService,
+                        ClaimEvidenceService evidenceService) {
         this.claimMapper = claimMapper;
         this.itemMapper = itemMapper;
         this.logService = logService;
+        this.evidenceService = evidenceService;
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -49,6 +52,8 @@ public class ClaimService {
             throw BizException.of400("请回答物品的验证问题");
         }
 
+        // 同一凭证的并发提交先竞争凭证行，再读写不同物品的认领记录。
+        evidenceService.lockForSubmission(req.getEvidenceId(), me.getId());
         Claim exist = claimMapper.selectValidByItemAndApplicant(itemId, me.getId());
         if (exist != null) {
             throw BizException.of400("你对该物品已有进行中的申请（id=" + exist.getId() + "，状态=" + exist.getStatus()
@@ -62,6 +67,7 @@ public class ClaimService {
         claim.setAnswer(req.getAnswer());
         claim.setStatus(Statuses.CLAIM_PENDING);
         claimMapper.insert(claim);
+        evidenceService.attach(req.getEvidenceId(), me.getId(), claim.getId());
 
         logService.record(me, Statuses.LOG_CLAIM_SUBMIT, "CLAIM", claim.getId(), "申请人提交认领，物品 id=" + itemId);
 

@@ -2,6 +2,7 @@ package com.project.common;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.http.ResponseEntity;
 import org.springframework.validation.BindException;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -19,6 +20,11 @@ import org.springframework.web.multipart.support.MissingServletRequestPartExcept
 public class GlobalExceptionHandler {
 
     private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
+
+    @ExceptionHandler(DateRange.InvalidDateException.class)
+    public ResponseEntity<Result<Void>> handleDateRange(DateRange.InvalidDateException e) {
+        return ResponseEntity.badRequest().body(Result.fail(400, e.getMessage()));
+    }
 
     @ExceptionHandler(BizException.class)
     public Result<Void> handleBiz(BizException e) {

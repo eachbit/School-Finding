@@ -28,7 +28,7 @@ class WorkflowValidationTest {
     private final ItemMapper items = mock(ItemMapper.class);
     private final ClaimMapper claims = mock(ClaimMapper.class);
     private final LogService logs = mock(LogService.class);
-    private final ClaimService service = new ClaimService(claims, items, logs);
+    private final ClaimService service = new ClaimService(claims, items, logs, mock(ClaimEvidenceService.class));
 
     @AfterEach
     void clearUser() {

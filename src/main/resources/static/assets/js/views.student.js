@@ -3,11 +3,12 @@
  * 登录注册 / 公开列表 / 详情与匹配 / 发布编辑 / 我的发布 / 我的认领
  */
 
-import { api, session, toast, go, openModal, confirmBox, bindPager, errorState } from './core.js';
+import { api, session, toast, go, openModal, confirmBox, bindPager, buildQuery, errorState } from './core.js';
+import { bindEvidencePicker, evidenceButton, evidencePicker, openEvidencePreview } from './claim-evidence.js';
 import {
     esc, escLines, relTime, fmtTime, fmtDate, typePill, itemStatusPill, claimStatusPill,
     itemCard, emptyState, loadingHtml, pagerHtml, toInputTime, fromInputTime,
-    CATEGORIES, itemStatusText, itemImage, safeImageUrl, statusChips, workspaceHeader, workspaceEmpty
+    CATEGORIES, itemStatusText, itemImage, safeImageUrl, statusChips, workspaceHeader, workspaceEmpty, dateRangeFields, bindDateRange
 } from './tpl.js';
 
 const str = v => (v === null || v === undefined ? '' : String(v).trim());
@@ -214,13 +215,18 @@ export async function listView(ctx) {
         category: str(q.category),
         location: str(q.location),
         keyword: str(q.keyword),
+        startDate: str(q.startDate),
+        endDate: str(q.endDate),
         page: Math.max(1, parseInt(q.page, 10) || 1),
         size: 9
     };
 
     const toHash = over => {
         const next = Object.assign({}, filters, over || {});
-        return '/items' + buildListQuery(next);
+        return '/items' + buildQuery({
+            type: next.type, category: next.category, location: next.location, keyword: next.keyword,
+            startDate: next.startDate, endDate: next.endDate, page: next.page > 1 ? next.page : ''
+        });
     };
 
     el.innerHTML =
@@ -235,7 +241,7 @@ export async function listView(ctx) {
         '<div class="page-head"><div><h2 class="page-title" id="board-title" tabindex="-1">校园信息广场</h2>' +
         '<p class="page-sub"><b id="total-count">…</b> 条符合条件的信息 · 最新发布优先</p></div>' +
         '<a class="text-link" href="#/my/items">查看我的发布 <span aria-hidden="true">→</span></a></div>' +
-        '<form class="toolbar" id="filter-form">' +
+        '<form class="toolbar board-filter" id="filter-form"><div class="filter-terms">' +
         '<div class="seg" id="type-seg">' +
         [['', '全部'], ['LOST', '失物'], ['FOUND', '拾物']].map(([value, label]) =>
             '<button type="button" data-type="' + value + '" aria-pressed="' + (type === value) +
@@ -245,9 +251,12 @@ export async function listView(ctx) {
         '<input class="input" name="location" value="' + esc(filters.location) + '" placeholder="地点" aria-label="地点">' +
         '<input class="input" name="category" list="category-list" value="' + esc(filters.category) + '" placeholder="类别" aria-label="类别">' +
         categoryDatalist() +
+        '</div><div class="filter-by-date">' +
+        dateRangeFields(filters.startDate, filters.endDate, '发生日期') +
+        '<div class="filter-actions">' +
         '<button class="btn btn-primary" type="submit">筛选</button>' +
         '<a class="btn btn-ghost" href="#/items">重置</a>' +
-        '</form>' +
+        '</div></div></form>' +
         '<div id="list-area" aria-live="polite" aria-busy="true">' + loadingHtml('正在加载校园信息…') + '</div></section>' +
         workflowHtml() + '</div>';
 
@@ -272,29 +281,25 @@ export async function listView(ctx) {
         const btn = e.target.closest('button[data-type]');
         if (btn) navigateResults({ type: btn.dataset.type, page: 1 }, '#type-seg .active');
     });
-    el.querySelector('#filter-form').addEventListener('submit', e => {
+    const filterForm = el.querySelector('#filter-form');
+    bindDateRange(filterForm);
+    filterForm.addEventListener('submit', e => {
         e.preventDefault();
         const form = e.currentTarget;
-        navigateResults({ keyword: str(form.keyword.value), location: str(form.location.value), category: str(form.category.value), page: 1 }, '[name="keyword"]');
+        navigateResults({
+            keyword: str(form.keyword.value), location: str(form.location.value), category: str(form.category.value),
+            startDate: form.startDate.value, endDate: form.endDate.value, page: 1
+        }, '#filter-form button[type="submit"]');
     });
-    el.querySelector('#filter-form a').addEventListener('click', e => {
+    filterForm.querySelector('a').addEventListener('click', e => {
         if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
         e.preventDefault();
-        navigateResults({ type: '', keyword: '', location: '', category: '', page: 1 }, '#type-seg .active');
+        navigateResults({ type: '', keyword: '', location: '', category: '', startDate: '', endDate: '', page: 1 }, '#type-seg .active');
     });
 
     let data;
     try {
-        data = await api('/api/items', {
-            query: {
-                type: filters.type,
-                category: filters.category,
-                location: filters.location,
-                keyword: filters.keyword,
-                page: filters.page,
-                size: filters.size
-            }
-        });
+        data = await api('/api/items', { query: filters });
     } catch (err) {
         el.querySelector('#total-count').textContent = '—';
         listArea.innerHTML = errorState(err.message);
@@ -316,17 +321,6 @@ export async function listView(ctx) {
         pagerHtml({ page: data.page, size: data.size, total: data.total });
 
     bindPager(el, page => navigateResults({ page }, '#board-title'));
-}
-
-function buildListQuery(f) {
-    const params = new URLSearchParams();
-    if (f.type) params.set('type', f.type);
-    if (f.category) params.set('category', f.category);
-    if (f.location) params.set('location', f.location);
-    if (f.keyword) params.set('keyword', f.keyword);
-    if (f.page && f.page > 1) params.set('page', f.page);
-    const qs = params.toString();
-    return qs ? '?' + qs : '';
 }
 
 /* ================================ 详情 ================================ */
@@ -356,12 +350,16 @@ export async function detailView(ctx) {
 
     let matches = [];
     let matchError = '';
+    let matchThreshold = null;
     if (canSeeMatches) {
+        const config = api('/api/items/match-config').catch(() => null);
         try {
             matches = await api('/api/items/' + id + '/matches');
         } catch (err) {
             matchError = err.message;
         }
+        const threshold = (await config)?.minScore;
+        if (Number.isInteger(threshold) && threshold >= 0 && threshold <= 100) matchThreshold = threshold;
     }
 
     const meta = [
@@ -402,9 +400,10 @@ export async function detailView(ctx) {
             '<div class="item-meta">' + typePill(m.type) +
             '<span>📍 ' + esc(m.location || '—') + '</span>' +
             '<span>🕒 ' + esc(relTime(m.happenTime)) + '</span></div>' +
-            '<div class="reasons">' + (m.reasons || []).map(r => '<span class="reason">' + esc(r) + '</span>').join('') + '</div>' +
+            '<div class="reasons">' + (m.reasons || []).map(r => '<span class="reason' +
+                (r.includes('颜色') && /\+\s*[1-9]/.test(r) ? ' reason-color' : '') + '">' + esc(r) + '</span>').join('') + '</div>' +
             '</div></div>').join('') + '</div>'
-        : '<div class="note">暂时没有 60 分以上的匹配信息。等更多同学发布后可以再来看。</div>';
+        : '<div class="note">暂时没有达到当前推荐门槛的匹配。可以核对已填的物品特征，或稍后再查看。</div>';
 
     const photoUrl = safeImageUrl(item.imageUrl);
     el.innerHTML =
@@ -436,7 +435,8 @@ export async function detailView(ctx) {
         (canSeeMatches
             ? '<section class="card" id="matches"><div class="card-head">' +
             '<div><div class="card-title">匹配推荐</div>' +
-            '<div class="small muted">按类别、标题、地点和时间计算相似度，满分 100 分，展示 60 分以上的前 5 条</div></div>' +
+            '<div class="small muted">按类别、标题、地点、时间和颜色计算相似度，满分 100 分。' +
+            (matchThreshold == null ? '展示达到当前推荐门槛的候选。' : '当前推荐门槛为 ' + matchThreshold + ' 分。') + '</div></div>' +
             (matches.length ? '<span class="pill pill-brand">' + matches.length + ' 条</span>' : '') +
             '</div><div class="card-body">' + matchHtml + '</div></section>'
             : '') +
@@ -505,6 +505,7 @@ export async function detailView(ctx) {
 }
 
 function openClaimModal(item) {
+    const controller = new AbortController();
     openModal({
         title: item.type === 'LOST' ? '提交拾获线索' : '提交认领申请',
         width: 580,
@@ -520,40 +521,56 @@ function openClaimModal(item) {
                 { required: true, hint: '管理员会拿它和物品的隐藏特征核对，不超过 1000 字' }) +
             field('验证问题回答', '<input class="input" name="answer" maxlength="100"' + (item.verifyQuestion ? ' required' : '') +
                 ' placeholder="' + (item.verifyQuestion ? '请回答上方验证问题，最多 100 字' : '选填，最多 100 字') + '">', { required: !!item.verifyQuestion }) +
-            '</div>',
+            evidencePicker() + '</div>',
         footer: '<button class="btn btn-ghost" data-close>取消</button>' +
             '<button class="btn btn-primary" data-submit>提交申请</button>',
+        onClose() { controller.abort(); },
         onMount(panel, close) {
             const proof = panel.querySelector('[name="proof"]');
             const answer = panel.querySelector('[name="answer"]');
             const btn = panel.querySelector('[data-submit]');
+            const evidence = bindEvidencePicker(panel);
             setTimeout(() => proof.focus(), 60);
 
             btn.addEventListener('click', async () => {
-                if (!str(proof.value)) {
+                const proofText = str(proof.value);
+                const answerText = str(answer.value);
+                if (!proofText) {
                     toast('证明文字不能为空', 'warn');
                     proof.focus();
                     return;
                 }
-                if (item.verifyQuestion && !str(answer.value)) {
+                if (item.verifyQuestion && !answerText) {
                     toast('请填写验证问题回答', 'warn');
                     answer.focus();
                     return;
                 }
+                if (!evidence.validate()) return;
                 btn.disabled = true;
                 btn.textContent = '提交中…';
+                proof.disabled = true;
+                answer.disabled = true;
+                evidence.setBusy(true);
                 try {
+                    const evidenceId = await evidence.upload(controller.signal);
+                    if (controller.signal.aborted) return;
                     await api('/api/items/' + item.id + '/claims', {
                         method: 'POST',
-                        body: { proof: str(proof.value), answer: str(answer.value) || null }
+                        body: { proof: proofText, answer: answerText || null, evidenceId },
+                        signal: controller.signal
                     });
+                    if (controller.signal.aborted) return;
                     close();
                     toast('认领申请已提交，等待管理员审核');
                     go('/my/claims');
                 } catch (err) {
+                    if (controller.signal.aborted) return;
                     toast(err.message, 'error');
                     btn.disabled = false;
                     btn.textContent = '提交申请';
+                    proof.disabled = false;
+                    answer.disabled = false;
+                    evidence.setBusy(false);
                 }
             });
         }
@@ -631,7 +648,7 @@ function renderItemForm(ctx, item) {
             esc(timeValue) + '">', { required: true, hint: '丢失或捡到的时间' }) +
 
         field('颜色', '<input class="input" name="color" maxlength="32" value="' + esc(data.color || '') +
-            '" placeholder="选填，例如：黑色">', { hint: '颜色不参与打分，只写进匹配理由' }) +
+            '" placeholder="选填，例如：黑色">', { hint: '颜色一致可增加匹配分数，未填或无法识别时不加分。' }) +
 
         field('联系方式', '<input class="input" name="contact" required maxlength="100" value="' +
             esc(data.contact || '') + '" placeholder="手机号 / 微信号">', { required: true, hint: '不会出现在公开列表' }) +
@@ -990,6 +1007,12 @@ export async function myClaimsView(ctx, active = '') {
             return;
         }
 
+        const evidence = e.target.closest('[data-evidence-id]');
+        if (evidence) {
+            openEvidencePreview(evidence.dataset.evidenceId);
+            return;
+        }
+
         const btn = e.target.closest('[data-cancel]');
         if (!btn) return;
         const ok = await confirmBox({
@@ -1027,7 +1050,7 @@ function claimRecord(c) {
             '<div class="claim-block"><div class="k">我的证明</div><div class="v">' + escLines(c.proof) + '</div></div>' +
             '<div class="claim-block"><div class="k">验证问题回答</div><div class="v">' +
             (c.answer ? escLines(c.answer) : '<span class="muted">未填写</span>') + '</div></div>' +
-            '</div></details>' +
+        '</div>' + (c.evidenceId == null ? '' : '<div class="evidence-actions">' + evidenceButton(c.evidenceId) + '</div>') + '</details>' +
             (c.reviewOpinion
                 ? '<div class="note' + (c.status === 'REJECTED' || c.status === 'REVOKED' ? ' note-warn' : '') +
                 '"><div><strong>处理意见：</strong>' + esc(c.reviewOpinion) + '</div></div>'

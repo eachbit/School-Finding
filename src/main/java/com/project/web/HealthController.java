@@ -29,13 +29,15 @@ public class HealthController {
                            c.id, c.item_id, c.applicant_id, c.proof, c.answer, c.status,
                            c.review_opinion, c.reviewer_id, c.handover_by, c.created_at, c.updated_at,
                            o.id, o.operator_id, o.operator_name, o.action, o.target_type,
-                           o.target_id, o.opinion, o.created_at,
-                           p.filename, p.owner_id, p.created_at
+                           o.target_id, o.item_type, o.opinion, o.created_at,
+                           p.filename, p.owner_id, p.created_at,
+                           e.id, e.owner_id, e.claim_id, e.content_type, e.content, e.created_at
                     FROM item i
                     LEFT JOIN sys_user u ON 1=0
                     LEFT JOIN claim c ON 1=0
                     LEFT JOIN op_log o ON 1=0
                     LEFT JOIN uploaded_image p ON 1=0
+                    LEFT JOIN claim_evidence e ON 1=0
                     WHERE 1=0
                     """);
             return ResponseEntity.ok(Result.ok(Map.of("application", "School-Finding", "status", "UP", "database", "UP")));

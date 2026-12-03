@@ -36,7 +36,8 @@ CREATE TABLE IF NOT EXISTS item
     updated_at      DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
     PRIMARY KEY (id),
     KEY idx_item_status_type (status, type),
-    KEY idx_item_publisher (publisher_id)
+    KEY idx_item_publisher (publisher_id),
+    KEY idx_item_type_created (type, created_at)
 ) ENGINE = InnoDB
   DEFAULT CHARSET = utf8mb4 COMMENT '物品信息表（失物/拾物）';
 
@@ -68,10 +69,12 @@ CREATE TABLE IF NOT EXISTS op_log
     action        VARCHAR(32)  NOT NULL COMMENT '操作类型：ITEM_REVIEW / CLAIM_SUBMIT / CLAIM_CANCEL / CLAIM_REVIEW / CLAIM_REVOKE / CLAIM_HANDOVER',
     target_type   VARCHAR(16)  NOT NULL COMMENT '目标类型：ITEM / CLAIM',
     target_id     BIGINT       NOT NULL COMMENT '目标 id',
+    item_type     VARCHAR(16)  DEFAULT NULL COMMENT '审核公开时的物品类型',
     opinion       VARCHAR(500) DEFAULT NULL COMMENT '意见 / 说明',
     created_at    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '操作时间',
     PRIMARY KEY (id),
-    KEY idx_log_created (created_at)
+    KEY idx_log_created (created_at),
+    KEY idx_log_target_action (target_type, target_id, action)
 ) ENGINE = InnoDB
   DEFAULT CHARSET = utf8mb4 COMMENT '操作日志表';
 
@@ -83,3 +86,16 @@ CREATE TABLE IF NOT EXISTS uploaded_image
     PRIMARY KEY (filename),
     KEY idx_uploaded_owner (owner_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='真实图片文件及上传者';
+
+CREATE TABLE IF NOT EXISTS claim_evidence
+(
+    id           CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    owner_id     BIGINT       NOT NULL,
+    claim_id     BIGINT       DEFAULT NULL,
+    content_type VARCHAR(16)  NOT NULL,
+    content      LONGBLOB     NOT NULL,
+    created_at   DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_evidence_claim (claim_id),
+    KEY idx_evidence_owner (owner_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='私有认领凭证及其申请关联';

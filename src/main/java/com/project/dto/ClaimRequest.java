@@ -17,4 +17,8 @@ public class ClaimRequest {
     @Size(max = 100, message = "最多 100 字")
     @Schema(description = "对验证问题的回答", example = "卡通贴纸")
     private String answer;
+
+    @Size(max = 36, message = "凭证编号格式不正确")
+    @Schema(description = "可选的认领凭证上传编号")
+    private String evidenceId;
 }

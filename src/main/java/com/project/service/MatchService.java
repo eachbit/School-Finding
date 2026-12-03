@@ -7,6 +7,7 @@ import com.project.common.Statuses;
 import com.project.mapper.ItemMapper;
 import com.project.pojo.Item;
 import com.project.vo.MatchVO;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -23,17 +24,27 @@ import java.util.regex.Pattern;
 @Service
 public class MatchService {
 
-    private static final int MIN_SCORE = 60;
     private static final int MAX_RESULT = 5;
     private static final int CANDIDATE_LIMIT = 200;
+
+    private static final Set<String> UNKNOWN_COLORS = Set.of("未知", "不详", "不确定", "未填写", "unknown", "n/a", "?", "？", "-");
 
     private static final Pattern CJK = Pattern.compile("[\\u4e00-\\u9fa5]+");
     private static final Pattern WORD = Pattern.compile("[a-z0-9]+");
 
     private final ItemMapper itemMapper;
+    private final int minScore;
 
-    public MatchService(ItemMapper itemMapper) {
+    public MatchService(ItemMapper itemMapper, @Value("${app.match.min-score:60}") int minScore) {
+        if (minScore < 0 || minScore > 100) {
+            throw new IllegalArgumentException("app.match.min-score 必须在 0 至 100 之间");
+        }
         this.itemMapper = itemMapper;
+        this.minScore = minScore;
+    }
+
+    public int getMinScore() {
+        return minScore;
     }
 
     @Transactional(readOnly = true)
@@ -56,7 +67,7 @@ public class MatchService {
             candidates = itemMapper.selectMatchCandidates(oppositeType, offset, CANDIDATE_LIMIT);
             for (Item candidate : candidates) {
                 ScoreResult sr = score(source, candidate);
-                if (sr.score >= MIN_SCORE) {
+                if (sr.score >= minScore) {
                     result.add(toVO(candidate, sr));
                 }
             }
@@ -90,8 +101,8 @@ public class MatchService {
         List<String> reasons = new ArrayList<>();
 
         if (same(a.getCategory(), b.getCategory())) {
-            total += 40;
-            reasons.add("类别相同（" + a.getCategory() + "）+40");
+            total += 35;
+            reasons.add("类别相同（" + a.getCategory() + "）+35");
         } else {
             reasons.add("类别不同（" + nvl(a.getCategory()) + " / " + nvl(b.getCategory()) + "）+0");
         }
@@ -102,28 +113,34 @@ public class MatchService {
         reasons.add("标题关键词重合度 " + Math.round(similarity * 100) + "% +" + titleScore);
 
         if (same(a.getLocation(), b.getLocation())) {
-            total += 20;
-            reasons.add("地点相同（" + a.getLocation() + "）+20");
+            total += 15;
+            reasons.add("地点相同（" + a.getLocation() + "）+15");
         } else {
             reasons.add("地点不同（" + nvl(a.getLocation()) + " / " + nvl(b.getLocation()) + "）+0");
         }
 
-        double hours = Math.abs(Duration.between(a.getHappenTime(), b.getHappenTime()).toMinutes()) / 60.0;
-        int timeScore;
-        if (hours <= 24) {
-            timeScore = 10;
-        } else if (hours <= 72) {
-            timeScore = 5;
+        if (a.getHappenTime() == null || b.getHappenTime() == null) {
+            reasons.add("时间未知，不计分");
         } else {
-            timeScore = 0;
+            Duration elapsed = Duration.between(a.getHappenTime(), b.getHappenTime()).abs();
+            int timeScore = 0;
+            if (elapsed.compareTo(Duration.ofHours(24)) <= 0) {
+                timeScore = 10;
+            } else if (elapsed.compareTo(Duration.ofHours(72)) <= 0) {
+                timeScore = 5;
+            }
+            total += timeScore;
+            double hours = elapsed.toSeconds() / 3600.0;
+            reasons.add("时间相差 " + String.format(Locale.ROOT, "%.1f", hours) + " 小时 +" + timeScore);
         }
-        total += timeScore;
-        reasons.add("时间相差 " + String.format(Locale.ROOT, "%.1f", hours) + " 小时 +" + timeScore);
 
-        if (isBlank(a.getColor()) || isBlank(b.getColor())) {
+        String firstColor = knownColor(a.getColor());
+        String secondColor = knownColor(b.getColor());
+        if (firstColor == null || secondColor == null) {
             reasons.add("颜色未知，不计分");
-        } else if (a.getColor().trim().equalsIgnoreCase(b.getColor().trim())) {
-            reasons.add("颜色相同（" + a.getColor() + "），不计分");
+        } else if (firstColor.equals(secondColor)) {
+            total += 10;
+            reasons.add("颜色相同（" + a.getColor() + "）+10");
         } else {
             reasons.add("颜色不同（" + a.getColor() + " / " + b.getColor() + "），不计分");
         }
@@ -167,6 +184,14 @@ public class MatchService {
             tokens.add(word.group());
         }
         return tokens;
+    }
+
+    private static String knownColor(String value) {
+        if (isBlank(value)) {
+            return null;
+        }
+        String normalized = value.strip().toLowerCase(Locale.ROOT);
+        return UNKNOWN_COLORS.contains(normalized) ? null : normalized;
     }
 
     private static boolean same(String a, String b) {

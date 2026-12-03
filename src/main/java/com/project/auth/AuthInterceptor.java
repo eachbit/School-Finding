@@ -34,6 +34,12 @@ public class AuthInterceptor implements HandlerInterceptor {
         String token = resolveToken(request);
         LoginUser loginUser = tokenStore.get(token);
         if (loginUser == null) {
+            String path = request.getRequestURI().substring(request.getContextPath().length());
+            if (path.startsWith("/api/claim-evidence/")) {
+                response.setHeader("Cache-Control", "no-store");
+                response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
+                return false;
+            }
             write(response, 401, "未登录或登录已过期，请先调用 /api/auth/login 获取 token");
             return false;
         }

@@ -17,6 +17,10 @@ public class LogService {
     }
 
     public void record(LoginUser operator, String action, String targetType, Long targetId, String opinion) {
+        record(operator, action, targetType, targetId, opinion, null);
+    }
+
+    void record(LoginUser operator, String action, String targetType, Long targetId, String opinion, String itemType) {
         OpLog log = new OpLog();
         log.setOperatorId(operator.getId());
         log.setOperatorName(operator.getUsername());
@@ -24,6 +28,7 @@ public class LogService {
         log.setTargetType(targetType);
         log.setTargetId(targetId);
         log.setOpinion(opinion);
+        log.setItemType(itemType);
         opLogMapper.insert(log);
     }
 

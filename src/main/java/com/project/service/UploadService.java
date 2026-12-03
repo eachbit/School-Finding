@@ -8,20 +8,13 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
 import javax.imageio.ImageIO;
-import javax.imageio.ImageReader;
-import javax.imageio.stream.ImageInputStream;
-import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Iterator;
-import java.util.Locale;
 import java.util.UUID;
 
 @Service
 public class UploadService {
-    private static final long MAX_BYTES = 5 * 1024 * 1024;
-    private static final long MAX_PIXELS = 16_000_000;
     private static final String PREFIX = "/uploads/";
 
     private final UploadMapper mapper;
@@ -34,43 +27,18 @@ public class UploadService {
 
     public String upload(MultipartFile file) {
         Long ownerId = UserContext.require().getId();
-        if (file.isEmpty() || file.getSize() > MAX_BYTES) {
-            throw BizException.of400("请选择不超过 5 MB 的 JPEG 或 PNG 图片");
-        }
         Path stored = null;
-        try (var stream = file.getInputStream(); ImageInputStream input = ImageIO.createImageInputStream(stream)) {
-            if (input == null) {
-                throw BizException.of400("无法读取图片");
+        try {
+            ImageUpload image = ImageUpload.read(file);
+            String filename = UUID.randomUUID() + "." + image.extension();
+            Files.createDirectories(directory);
+            stored = directory.resolve(filename);
+            // 重新编码只保留图像像素，文件名与上传者关联持久化到数据库。
+            if (!ImageIO.write(image.image(), image.format(), stored.toFile())) {
+                throw new IOException("No image writer available");
             }
-            Iterator<ImageReader> readers = ImageIO.getImageReaders(input);
-            if (!readers.hasNext()) {
-                throw BizException.of400("图片内容无效，仅支持 JPEG 和 PNG");
-            }
-            ImageReader reader = readers.next();
-            try {
-                reader.setInput(input, true, true);
-                String format = reader.getFormatName().toLowerCase(Locale.ROOT);
-                if (!format.equals("jpeg") && !format.equals("png")) {
-                    throw BizException.of400("仅支持 JPEG 和 PNG 图片");
-                }
-                long pixels = (long) reader.getWidth(0) * reader.getHeight(0);
-                if (pixels <= 0 || pixels > MAX_PIXELS) {
-                    throw BizException.of400("图片最多支持 1600 万像素");
-                }
-                BufferedImage decoded = reader.read(0);
-                String extension = format.equals("jpeg") ? "jpg" : "png";
-                String filename = UUID.randomUUID() + "." + extension;
-                Files.createDirectories(directory);
-                stored = directory.resolve(filename);
-                // 重新编码只保留图像像素，文件名与上传者关联持久化到数据库。
-                if (!ImageIO.write(decoded, format, stored.toFile())) {
-                    throw new IOException("No image writer available");
-                }
-                mapper.insert(filename, ownerId);
-                return PREFIX + filename;
-            } finally {
-                reader.dispose();
-            }
+            mapper.insert(filename, ownerId);
+            return PREFIX + filename;
         } catch (IOException e) {
             removeIncompleteFile(stored);
             throw new BizException(400, "图片读取或保存失败，请重新选择图片后重试");

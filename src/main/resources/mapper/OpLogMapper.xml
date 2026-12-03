@@ -6,8 +6,8 @@
 <mapper namespace="com.project.mapper.OpLogMapper">
 
     <insert id="insert" parameterType="com.project.pojo.OpLog" useGeneratedKeys="true" keyProperty="id">
-        INSERT INTO op_log (operator_id, operator_name, action, target_type, target_id, opinion, created_at)
-        VALUES (#{operatorId}, #{operatorName}, #{action}, #{targetType}, #{targetId}, #{opinion}, NOW())
+        INSERT INTO op_log (operator_id, operator_name, action, target_type, target_id, item_type, opinion, created_at)
+        VALUES (#{operatorId}, #{operatorName}, #{action}, #{targetType}, #{targetId}, #{itemType}, #{opinion}, NOW())
     </insert>
 
     <select id="selectRecent" resultType="com.project.pojo.OpLog">

@@ -277,3 +277,21 @@ export function workspaceEmpty(title, description, actions = '') {
         '<span class="workspace-empty-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 5h16v14H4zM8 9h8m-8 4h5"/></svg></span>' +
         '<h2>' + esc(title) + '</h2><p>' + esc(description) + '</p>' + actions + '</section>';
 }
+
+export function dateRangeFields(startDate, endDate, legend) {
+    return '<fieldset class="date-range"><legend>' + esc(legend) + '</legend>' +
+        '<label>开始日期<input class="input" type="date" name="startDate" min="0001-01-01" max="9999-12-31" value="' + esc(startDate) + '"></label>' +
+        '<label>结束日期<input class="input" type="date" name="endDate" min="0001-01-01" max="9999-12-31" value="' + esc(endDate) + '"></label>' +
+        '</fieldset>';
+}
+
+export function bindDateRange(form) {
+    const start = form.elements.startDate;
+    const end = form.elements.endDate;
+    const validate = () => {
+        end.setCustomValidity(start.value && end.value && start.value > end.value ? '结束日期不能早于开始日期。' : '');
+    };
+    start.addEventListener('input', validate);
+    end.addEventListener('input', validate);
+    validate();
+}

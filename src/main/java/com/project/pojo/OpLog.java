@@ -1,6 +1,7 @@
 package com.project.pojo;
 
 import com.fasterxml.jackson.annotation.JsonFormat;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
 
@@ -26,6 +27,9 @@ public class OpLog {
 
     @Schema(description = "目标 id")
     private Long targetId;
+
+    @JsonIgnore
+    private String itemType;
 
     @Schema(description = "意见 / 说明")
     private String opinion;

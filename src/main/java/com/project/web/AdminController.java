@@ -1,5 +1,6 @@
 package com.project.web;
 
+import com.project.common.DateRange;
 import com.project.common.PageResult;
 import com.project.common.Result;
 import com.project.dto.ReviewRequest;
@@ -90,10 +91,12 @@ public class AdminController {
         return Result.ok(claimService.handover(id));
     }
 
-    @Operation(summary = "3 个统计数字")
+    @Operation(summary = "当前业务状态、物品分布、按发布日期筛选的拾物完成率和趋势")
     @GetMapping("/statistics")
-    public Result<StatisticsVO> statistics() {
-        return Result.ok(adminService.statistics());
+    public Result<StatisticsVO> statistics(
+            @Parameter(description = "最早发布日期（YYYY-MM-DD，含当天）") @RequestParam(required = false) String startDate,
+            @Parameter(description = "最晚发布日期（YYYY-MM-DD，含当天）") @RequestParam(required = false) String endDate) {
+        return Result.ok(adminService.statistics(DateRange.parse(startDate, endDate)));
     }
 
     @Operation(summary = "最近操作日志")
