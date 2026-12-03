@@ -7,7 +7,7 @@ import { api, session, toast, go, openModal, confirmBox, bindPager, errorState }
 import {
     esc, escLines, relTime, fmtTime, fmtDate, typePill, itemStatusPill, claimStatusPill,
     itemCard, emptyState, loadingHtml, pagerHtml, toInputTime, fromInputTime,
-    CATEGORIES, itemStatusText, itemImage
+    CATEGORIES, itemStatusText, itemImage, safeImageUrl, statusChips, workspaceHeader, workspaceEmpty
 } from './tpl.js';
 
 const str = v => (v === null || v === undefined ? '' : String(v).trim());
@@ -48,32 +48,29 @@ export async function loginView(ctx) {
     }
 
     ctx.el.innerHTML =
-        '<div class="auth"><div class="auth-grid">' +
+        '<div class="auth account-access"><div class="auth-grid">' +
         '<section class="auth-art">' +
-        '<div class="brand" style="color:#fff"><span class="brand-mark" style="background:rgba(255,255,255,.18);box-shadow:none">' +
+        '<div class="brand"><span class="brand-mark">' +
         '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">' +
         '<circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg></span>' +
         '<span class="brand-text">校园失物招领</span></div>' +
-        '<div class="auth-story"><h1>发布线索，<br>核验认领。</h1>' +
-        '<p>记录物品特征、发生地点与时间，系统将推荐相似信息。</p></div>' +
-        '<div class="auth-badges">' +
-        '<div class="auth-badge"><i>✓</i><span>公开信息自动脱敏，联系方式只有本人和管理员可见</span></div>' +
-        '<div class="auth-badge"><i>✓</i><span>同一物品只会有一份认领申请通过</span></div>' +
-        '<div class="auth-badge"><i>✓</i><span>审核、撤销、交接全程留操作日志</span></div>' +
-        '</div>' +
+        '<div class="auth-story"><h2>失物有线索，<br>找回有进度。</h2>' +
+        '<p>登录后可搜索校园线索、发布失物或拾物，并查看认领进度。</p></div>' +
+        '<img class="account-artwork" src="/assets/campus-return.webp" width="900" height="662" alt="">' +
         '</section>' +
 
-        '<section class="auth-form">' +
-        '<div><h2 class="auth-title">欢迎回来</h2>' +
-        '<p class="auth-sub">登录后即可发布、认领和管理信息</p></div>' +
-        '<div class="tabs" id="auth-tabs">' +
-        '<button type="button" data-tab="login" class="active">登录</button>' +
-        '<button type="button" data-tab="register">注册</button>' +
+        '<section class="auth-form" aria-labelledby="auth-title">' +
+        '<div><h1 class="auth-title" id="auth-title">登录校园账号</h1>' +
+        '<p class="auth-sub">使用已注册的用户名和密码。</p></div>' +
+        '<div class="tabs" id="auth-tabs" role="group" aria-label="账号操作">' +
+        '<button type="button" data-tab="login" class="active" aria-pressed="true" aria-controls="login-form">登录</button>' +
+        '<button type="button" data-tab="register" aria-pressed="false" aria-controls="register-form">注册</button>' +
         '</div>' +
 
         '<form id="login-form" class="stack">' +
         field('用户名', '<input class="input" name="username" required maxlength="50" autocomplete="username" placeholder="请输入用户名">') +
         field('密码', '<input class="input" name="password" type="password" required maxlength="64" autocomplete="current-password" placeholder="请输入密码">') +
+        '<p class="account-error" role="alert" hidden></p>' +
         '<button class="btn btn-primary btn-block" type="submit">登录</button>' +
         '</form>' +
 
@@ -82,6 +79,7 @@ export async function loginView(ctx) {
         field('密码', '<input class="input" name="password" type="password" required minlength="6" maxlength="32" autocomplete="new-password" placeholder="6~32 位">') +
         field('确认密码', '<input class="input" name="confirm" type="password" required minlength="6" maxlength="32" autocomplete="new-password" placeholder="再输一次">') +
         field('联系方式', '<input class="input" name="contact" maxlength="100" placeholder="手机号或微信号（选填）">') +
+        '<p class="account-error" role="alert" hidden></p>' +
         '<button class="btn btn-primary btn-block" type="submit">注册并登录</button>' +
         '</form>' +
         '</section></div></div>';
@@ -89,14 +87,24 @@ export async function loginView(ctx) {
     const tabs = ctx.el.querySelector('#auth-tabs');
     const loginForm = ctx.el.querySelector('#login-form');
     const registerForm = ctx.el.querySelector('#register-form');
+    const showAuthError = (form, message = '') => {
+        const feedback = form.querySelector('.account-error');
+        feedback.textContent = message;
+        feedback.hidden = !message;
+    };
 
     tabs.addEventListener('click', e => {
         const btn = e.target.closest('button[data-tab]');
         if (!btn) return;
-        tabs.querySelectorAll('button').forEach(b => b.classList.toggle('active', b === btn));
+        tabs.querySelectorAll('button').forEach(b => {
+            b.classList.toggle('active', b === btn);
+            b.setAttribute('aria-pressed', String(b === btn));
+        });
         const isLogin = btn.dataset.tab === 'login';
-        ctx.el.querySelector('.auth-title').textContent = isLogin ? '欢迎回来' : '加入校园互助';
-        ctx.el.querySelector('.auth-sub').textContent = isLogin ? '登录后即可发布、认领和管理信息' : '创建账号，开始发布与寻找';
+        ctx.el.querySelector('.auth-title').textContent = isLogin ? '登录校园账号' : '注册学生账号';
+        ctx.el.querySelector('.auth-sub').textContent = isLogin ? '使用已注册的用户名和密码。' : '填写账号信息，注册后自动登录。';
+        showAuthError(loginForm);
+        showAuthError(registerForm);
         loginForm.classList.toggle('hidden', !isLogin);
         registerForm.classList.toggle('hidden', isLogin);
         (isLogin ? loginForm : registerForm).querySelector('input').focus();
@@ -104,6 +112,7 @@ export async function loginView(ctx) {
 
     loginForm.addEventListener('submit', async e => {
         e.preventDefault();
+        showAuthError(loginForm);
         const btn = loginForm.querySelector('button[type="submit"]');
         btn.disabled = true;
         btn.textContent = '登录中…';
@@ -116,7 +125,7 @@ export async function loginView(ctx) {
             toast('欢迎回来，' + vo.username);
             go('/items');
         } catch (err) {
-            toast(err.message, 'error');
+            showAuthError(loginForm, err.message);
             btn.disabled = false;
             btn.textContent = '登录';
         }
@@ -124,18 +133,19 @@ export async function loginView(ctx) {
 
     registerForm.addEventListener('submit', async e => {
         e.preventDefault();
+        showAuthError(registerForm);
         const username = str(registerForm.username.value);
         const password = registerForm.password.value;
         if (username.length < 4 || username.length > 20) {
-            toast('用户名长度需为 4~20 位', 'warn');
+            showAuthError(registerForm, '用户名长度需为 4～20 位');
             return;
         }
         if (password.length < 6 || password.length > 32) {
-            toast('密码长度需为 6~32 位', 'warn');
+            showAuthError(registerForm, '密码长度需为 6～32 位');
             return;
         }
         if (password !== registerForm.confirm.value) {
-            toast('两次输入的密码不一致', 'warn');
+            showAuthError(registerForm, '两次输入的密码不一致');
             return;
         }
         const btn = registerForm.querySelector('button[type="submit"]');
@@ -150,7 +160,7 @@ export async function loginView(ctx) {
             toast('注册成功，已自动登录');
             go('/items');
         } catch (err) {
-            toast(err.message, 'error');
+            showAuthError(registerForm, err.message);
             btn.disabled = false;
             btn.textContent = '注册并登录';
         }
@@ -159,8 +169,44 @@ export async function loginView(ctx) {
 
 /* ================================ 公开列表 ================================ */
 
+const workflowSteps = [
+    ['发布失物或拾物', '填写物品特征、地点和时间，有照片可以一起上传。', 'M5 4h11v16H5zM8 8h5M8 12h5M8 16h2M19 7v8m-4-4h8'],
+    ['查看系统匹配', '根据类别、标题、地点和时间推荐相似物品。', 'M10 4a6 6 0 1 0 0 12 6 6 0 0 0 0-12Zm5 11 5 5M10 7v6m-3-3h6'],
+    ['提交认领核验', '说明物品的独有特征，由管理员核对证明。', 'M12 3 4.5 6v5c0 4.5 3.2 8 7.5 10 4.3-2 7.5-5.5 7.5-10V6L12 3Zm-3 9 2 2 4-4'],
+    ['确认物品交接', '核验通过后线下领取，管理员确认并记录结果。', 'm4 8 8-4 8 4v8l-8 4-8-4V8Zm0 0 8 4 8-4m-8 4v8m-4-10 8-4']
+];
+let pendingResultsFocus = '';
+
+function workflowHtml() {
+    return '<section class="recovery-flow" aria-labelledby="recovery-flow-title">' +
+        '<h2 id="recovery-flow-title">从发布到交接</h2><ol class="workflow-steps">' +
+        workflowSteps.map(([title, description, icon], index) =>
+            '<li class="workflow-step" style="--step:' + index + '">' +
+            '<span class="step-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="' + icon + '"/></svg></span>' +
+            '<h3>' + title + '</h3><p>' + description + '</p></li>').join('') +
+        '</ol></section>';
+}
+
+function revealOnScroll(section) {
+    if (!section || !('IntersectionObserver' in window) || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const observer = new IntersectionObserver(([entry]) => {
+        if (!entry.isIntersecting) return;
+        section.classList.add('in-view');
+        observer.disconnect();
+    }, { threshold: .14 });
+    observer.observe(section);
+    window.addEventListener('hashchange', () => observer.disconnect(), { once: true });
+}
+
+function scrollToSection(section) {
+    const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    section.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth', block: 'start' });
+}
+
 export async function listView(ctx) {
     const el = ctx.el;
+    const resultsFocus = pendingResultsFocus;
+    pendingResultsFocus = '';
     const q = ctx.query || {};
     const type = q.type === 'LOST' || q.type === 'FOUND' ? q.type : '';
     const filters = {
@@ -178,22 +224,22 @@ export async function listView(ctx) {
     };
 
     el.innerHTML =
-        '<section class="campus-hero"><div class="hero-copy">' +
-        '<h1>校园失物<br>与拾物信息</h1><p>发布线索，查看相似物品，通过审核后确认实际领取。</p>' +
-        '<div class="row"><a class="btn btn-primary" href="#/publish?type=LOST">发布寻物</a>' +
-        '<a class="btn btn-ghost" href="#/publish?type=FOUND">我捡到了</a></div></div>' +
-        '<div class="hero-guide"><span class="hero-guide-title">认领流程</span>' +
-        '<div><strong>发布线索</strong><span>记录物品特征与发生地点</span></div>' +
-        '<div><strong>核验认领</strong><span>提交证明，由管理员核对</span></div>' +
-        '<div><strong>完成交接</strong><span>管理员核对后确认实际领取</span></div></div></section>' +
-        pageHead('校园信息广场',
-            '共 <b id="total-count">…</b> 条符合条件的信息，最新发布优先',
-            '<a class="text-link" href="#/my/items">查看我的发布 →</a>') +
+        '<div class="recovery-board"><section class="recovery-hero' + (resultsFocus ? '' : ' animate-art') +
+        '"><div class="recovery-intro">' +
+        '<span class="recovery-label">校园失物招领</span><h1>在校园里，<br><em>找回丢失的物品</em></h1>' +
+        '<p>搜索校园里的失物和拾物线索，或发布一条信息，让系统推荐可能匹配的物品。</p>' +
+        '<div class="recovery-actions"><button class="btn btn-primary" type="button" data-browse>查找物品 <span aria-hidden="true">↓</span></button>' +
+        '<a class="btn btn-ghost" href="#/publish">发布失物或拾物</a></div></div>' +
+        '<div class="recovery-art"><img src="/assets/campus-return.webp" width="900" height="662" alt="" fetchpriority="high"></div></section>' +
+        '<section class="board-results" aria-labelledby="board-title">' +
+        '<div class="page-head"><div><h2 class="page-title" id="board-title" tabindex="-1">校园信息广场</h2>' +
+        '<p class="page-sub"><b id="total-count">…</b> 条符合条件的信息 · 最新发布优先</p></div>' +
+        '<a class="text-link" href="#/my/items">查看我的发布 <span aria-hidden="true">→</span></a></div>' +
         '<form class="toolbar" id="filter-form">' +
         '<div class="seg" id="type-seg">' +
-        '<button type="button" data-type="" class="' + (type === '' ? 'active' : '') + '">全部</button>' +
-        '<button type="button" data-type="LOST" class="' + (type === 'LOST' ? 'active' : '') + '">失物</button>' +
-        '<button type="button" data-type="FOUND" class="' + (type === 'FOUND' ? 'active' : '') + '">拾物</button>' +
+        [['', '全部'], ['LOST', '失物'], ['FOUND', '拾物']].map(([value, label]) =>
+            '<button type="button" data-type="' + value + '" aria-pressed="' + (type === value) +
+            '" class="' + (type === value ? 'active' : '') + '">' + label + '</button>').join('') +
         '</div>' +
         '<input class="input w-key" name="keyword" value="' + esc(filters.keyword) + '" placeholder="搜索标题或描述" aria-label="关键词">' +
         '<input class="input" name="location" value="' + esc(filters.location) + '" placeholder="地点" aria-label="地点">' +
@@ -202,18 +248,39 @@ export async function listView(ctx) {
         '<button class="btn btn-primary" type="submit">筛选</button>' +
         '<a class="btn btn-ghost" href="#/items">重置</a>' +
         '</form>' +
-        '<div id="list-area" aria-live="polite">' + loadingHtml('正在加载校园信息…') + '</div>';
+        '<div id="list-area" aria-live="polite" aria-busy="true">' + loadingHtml('正在加载校园信息…') + '</div></section>' +
+        workflowHtml() + '</div>';
 
     const listArea = el.querySelector('#list-area');
+    const results = el.querySelector('.board-results');
+    el.querySelector('[data-browse]').addEventListener('click', () => {
+        el.querySelector('#board-title').focus({ preventScroll: true });
+        scrollToSection(results);
+    });
+    revealOnScroll(el.querySelector('.recovery-flow'));
+
+    const navigateResults = (over, selector) => {
+        pendingResultsFocus = selector;
+        go(toHash(over));
+    };
+    if (resultsFocus) {
+        results.querySelector(resultsFocus)?.focus({ preventScroll: true });
+        results.scrollIntoView({ block: 'start' });
+    }
 
     el.querySelector('#type-seg').addEventListener('click', e => {
         const btn = e.target.closest('button[data-type]');
-        if (btn) go(toHash({ type: btn.dataset.type, page: 1 }));
+        if (btn) navigateResults({ type: btn.dataset.type, page: 1 }, '#type-seg .active');
     });
     el.querySelector('#filter-form').addEventListener('submit', e => {
         e.preventDefault();
         const form = e.currentTarget;
-        go(toHash({ keyword: str(form.keyword.value), location: str(form.location.value), category: str(form.category.value), page: 1 }));
+        navigateResults({ keyword: str(form.keyword.value), location: str(form.location.value), category: str(form.category.value), page: 1 }, '[name="keyword"]');
+    });
+    el.querySelector('#filter-form a').addEventListener('click', e => {
+        if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+        e.preventDefault();
+        navigateResults({ type: '', keyword: '', location: '', category: '', page: 1 }, '#type-seg .active');
     });
 
     let data;
@@ -232,6 +299,8 @@ export async function listView(ctx) {
         el.querySelector('#total-count').textContent = '—';
         listArea.innerHTML = errorState(err.message);
         return;
+    } finally {
+        listArea.setAttribute('aria-busy', 'false');
     }
 
     el.querySelector('#total-count').textContent = data.total;
@@ -243,10 +312,10 @@ export async function listView(ctx) {
         return;
     }
 
-    listArea.innerHTML = '<div class="grid">' + data.records.map(itemCard).join('') + '</div>' +
+    listArea.innerHTML = '<div class="grid board-grid">' + data.records.map(itemCard).join('') + '</div>' +
         pagerHtml({ page: data.page, size: data.size, total: data.total });
 
-    bindPager(el, page => go(toHash({ page })));
+    bindPager(el, page => navigateResults({ page }, '#board-title'));
 }
 
 function buildListQuery(f) {
@@ -337,17 +406,19 @@ export async function detailView(ctx) {
             '</div></div>').join('') + '</div>'
         : '<div class="note">暂时没有 60 分以上的匹配信息。等更多同学发布后可以再来看。</div>';
 
+    const photoUrl = safeImageUrl(item.imageUrl);
     el.innerHTML =
-        '<div class="crumb"><a href="#/items">失物招领</a><span>/</span><span>详情</span></div>' +
-        '<div class="detail">' +
+        '<div class="crumb"><a href="#/items">校园信息广场</a><span>/</span><span>物品详情</span></div>' +
+        '<div class="detail recovery-detail">' +
         '<div class="detail-main">' +
-        (item.imageUrl ? '<section class="detail-photo">' + itemImage(item) + '</section>' : '') +
         '<section class="card card-pad detail-head">' +
         '<div class="row">' + typePill(item.type) + itemStatusPill(item.status) +
         '<span class="muted small">编号 #' + item.id + '</span></div>' +
         '<h1 class="detail-title">' + esc(item.title) + '</h1>' +
         '<dl class="meta-grid">' + metaHtml + '</dl>' +
         '</section>' +
+        (photoUrl ? '<button type="button" class="detail-photo detail-photo-button" data-act="photo" aria-label="查看大图">' +
+            itemImage(item) + '<span class="photo-view-label">查看大图 <span aria-hidden="true">↗</span></span></button>' : '') +
 
         '<section class="card"><div class="card-head"><span class="card-title">详细描述</span></div>' +
         '<div class="card-body"><div class="prose">' + escLines(item.description) + '</div></div></section>' +
@@ -389,10 +460,16 @@ export async function detailView(ctx) {
     };
 
     onAct('claim', () => openClaimModal(item));
+    onAct('photo', () => openModal({
+        title: item.title,
+        width: 820,
+        body: '<div class="item-photo-dialog">' + itemImage(item) + '</div>'
+    }));
     onAct('matches', () => {
         const section = el.querySelector('#matches');
-        if (section) section.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        if (section) scrollToSection(section);
     });
+    revealOnScroll(el.querySelector('.match-list'));
     onAct('edit', () => go('/items/' + item.id + '/edit'));
     onAct('close', async () => {
         const ok = await confirmBox({
@@ -527,8 +604,8 @@ function renderItemForm(ctx, item) {
             editing
                 ? '保存后状态会回到「待审核」，管理员重新通过后才会公开'
                 : '提交后进入待审核，管理员通过后才会出现在公开列表') +
-        '<form id="item-form" class="stack" style="max-width:880px">' +
-        '<section class="card card-pad"><div class="form-grid">' +
+        '<form id="item-form" class="stack recovery-form">' +
+        '<section class="card"><div class="card-head"><h2 class="card-title">物品信息</h2></div><div class="card-body form-grid">' +
         '<div class="field span-2"><label for="item-photo">物品照片</label><div class="upload-field">' +
         '<div id="photo-preview" class="photo-preview">' + (data.imageUrl ? itemImage(data) : '<span>添加一张清晰的物品照片</span>') + '</div>' +
         '<div class="stack"><input id="item-photo" type="file" accept="image/jpeg,image/png" class="input" aria-describedby="photo-help">' +
@@ -564,8 +641,8 @@ function renderItemForm(ctx, item) {
             { required: true, span: true, hint: '最多 1000 字' }) +
         '</div></section>' +
 
-        '<section class="card card-pad"><div class="card-title" style="margin-bottom:4px">核验信息（选填）</div>' +
-        '<p class="small muted" style="margin-bottom:14px">认领时用来核对身份，公开列表里不会出现。</p>' +
+        '<section class="card"><div class="card-head"><h2 class="card-title">核验信息（选填）</h2></div>' +
+        '<div class="card-body"><p class="small muted" style="margin-bottom:14px">用于核对认领申请，仅管理员和发布者可查看参考答案。</p>' +
         '<div class="form-grid">' +
         field('隐藏特征', '<input class="input" name="hiddenFeature" maxlength="200" value="' +
             esc(data.hiddenFeature || '') + '" placeholder="只有真正的失主/拾主才知道的细节">', { span: true }) +
@@ -573,7 +650,7 @@ function renderItemForm(ctx, item) {
             esc(data.verifyQuestion || '') + '" placeholder="例如：充电宝背面贴了什么？">') +
         field('验证答案', '<input class="input" name="verifyAnswer" maxlength="100" value="' +
             esc(data.verifyAnswer || '') + '" placeholder="仅管理员可见">') +
-        '</div></section>' +
+        '</div></div></section>' +
 
         '<div class="form-actions">' +
         '<a class="btn btn-ghost" href="' + (editing ? '#/items/' + data.id : '#/my/items') + '">取消</a>' +
@@ -683,6 +760,7 @@ function renderItemForm(ctx, item) {
 
 export async function myItemsView(ctx) {
     const el = ctx.el;
+    el.classList.add('workspace');
     const status = str(ctx.query.status);
     const page = Math.max(1, parseInt(ctx.query.page, 10) || 1);
 
@@ -693,13 +771,12 @@ export async function myItemsView(ctx) {
         { value: 'REJECTED', text: '已驳回' },
         { value: 'CLOSED', text: '已关闭' },
         { value: 'CLAIMED', text: '已领取' }
-    ].map(c => '<button type="button" class="chip' + (status === c.value ? ' active' : '') +
-        '" data-status="' + c.value + '">' + c.text + '</button>').join('');
+    ];
 
-    el.innerHTML = pageHead('我的发布', '这里只有你自己能看到全部字段（含联系方式）',
+    el.innerHTML = workspaceHeader('我的发布', '查看发布状态，处理需要补充或更新的信息。',
         '<a class="btn btn-primary" href="#/publish">＋ 发布信息</a>') +
-        '<div class="chips" id="status-chips" style="margin-bottom:16px">' + chips + '</div>' +
-        '<div id="list-area">' + loadingHtml() + '</div>';
+        '<div class="chips workspace-filters" id="status-chips" role="group" aria-label="发布状态">' + statusChips(chips, status) + '</div>' +
+        '<div class="workspace-content" id="list-area">' + loadingHtml() + '</div>';
 
     el.querySelector('#status-chips').addEventListener('click', e => {
         const btn = e.target.closest('button[data-status]');
@@ -718,8 +795,9 @@ export async function myItemsView(ctx) {
     }
 
     if (!data.records.length) {
-        area.innerHTML = emptyState('📝', '这里还空着', '发布一条失物或拾物信息，管理员通过后就会出现在公开列表。',
-            '<a class="btn btn-primary" href="#/publish">去发布</a>');
+        area.innerHTML = status
+            ? workspaceEmpty('没有这个状态的记录', '切换到全部状态可查看其他发布记录。', '<a class="btn btn-ghost" href="#/my/items">查看全部</a>')
+            : workspaceEmpty('还没有发布记录', '信息经管理员审核通过后，会出现在校园信息广场。', '<a class="btn btn-primary" href="#/publish">发布第一条信息</a>');
         return;
     }
 
@@ -734,22 +812,22 @@ export async function myItemsView(ctx) {
         if (it.status === 'CLOSED') {
             acts.push('<button class="btn btn-sm btn-soft" data-reopen="' + it.id + '">重新发布</button>');
         }
-        return '<tr>' +
-            '<td class="cell-title"><a href="#/items/' + it.id + '">' + esc(it.title) + '</a>' +
+        return '<tr role="row">' +
+            '<td class="cell-title" role="cell"><a href="#/items/' + it.id + '">' + esc(it.title) + '</a>' +
             (it.status === 'REJECTED' && it.reviewOpinion
                 ? '<div class="small" style="color:var(--danger);margin-top:2px">' + esc(it.reviewOpinion) + '</div>'
                 : '') + '</td>' +
-            '<td>' + typePill(it.type) + '</td>' +
-            '<td>' + itemStatusPill(it.status) + '</td>' +
-            '<td>' + esc(it.location || '—') + '</td>' +
-            '<td class="nowrap muted small">' + esc(fmtTime(it.happenTime)) + '</td>' +
-            '<td><div class="row-actions">' + acts.join('') + '</div></td>' +
+            '<td role="cell" data-label="类型">' + typePill(it.type) + '</td>' +
+            '<td role="cell" data-label="状态">' + itemStatusPill(it.status) + '</td>' +
+            '<td role="cell" data-label="地点">' + esc(it.location || '—') + '</td>' +
+            '<td role="cell" data-label="发生时间" class="nowrap muted small">' + esc(fmtTime(it.happenTime)) + '</td>' +
+            '<td role="cell" class="workspace-table-actions"><div class="row-actions">' + acts.join('') + '</div></td>' +
             '</tr>';
     }).join('');
 
-    area.innerHTML = '<div class="card table-wrap"><table class="table">' +
-        '<thead><tr><th>标题</th><th>类型</th><th>状态</th><th>地点</th><th>发生时间</th><th>操作</th></tr></thead>' +
-        '<tbody>' + rows + '</tbody></table></div>' +
+    area.innerHTML = '<div class="card table-wrap"><table class="table workspace-table" role="table" aria-label="发布记录">' +
+        '<thead><tr><th scope="col">标题</th><th scope="col">类型</th><th scope="col">状态</th><th scope="col">地点</th><th scope="col">发生时间</th><th scope="col">操作</th></tr></thead>' +
+        '<tbody role="rowgroup">' + rows + '</tbody></table></div>' +
         pagerHtml({ page: data.page, size: data.size, total: data.total });
 
     bindPager(el, p => go('/my/items' + buildStatusQuery(status, p)));
@@ -803,25 +881,27 @@ function buildStatusQuery(status, page) {
 
 export async function profileView(ctx) {
     const el = ctx.el;
-    el.innerHTML = pageHead('个人资料', '管理用于发布与交接的联系方式') + loadingHtml('正在读取个人资料…');
+    el.classList.add('workspace');
+    const header = workspaceHeader('个人资料', '管理用于发布信息与协助交接的联系方式。');
+    el.innerHTML = header + loadingHtml('正在读取个人资料…');
     let user;
     try {
         user = await api('/api/me');
         session.updateUser(user);
     } catch (err) {
-        el.innerHTML = errorState(err.message);
+        el.innerHTML = header + errorState(err.message);
         return;
     }
-    el.innerHTML = pageHead('个人资料', '管理用于发布与交接的联系方式') +
-        '<div class="profile-layout"><section class="card profile-summary">' +
+    el.innerHTML = header +
+        '<div class="profile-layout workspace-content"><section class="card profile-summary" aria-label="账号信息">' +
         '<span class="profile-avatar" aria-hidden="true">' + esc(user.username.slice(0, 1).toUpperCase()) + '</span>' +
         '<h2>' + esc(user.username) + '</h2><span class="pill pill-brand">' + (user.role === 'ADMIN' ? '管理员' : '学生') + '</span>' +
         '<dl class="kv"><dt>用户编号</dt><dd>#' + esc(user.id) + '</dd><dt>注册时间</dt><dd>' + esc(fmtDate(user.createdAt)) + '</dd></dl>' +
-        '</section><form id="profile-form" class="card card-pad stack"><div class="card-title">联系方式</div>' +
+        '</section><form id="profile-form" class="card"><div class="card-head"><h2 class="card-title">联系方式</h2></div><div class="card-body stack">' +
         field('手机号或微信号', '<input class="input" name="contact" maxlength="100" autocomplete="tel" value="' + esc(user.contact || '') + '" placeholder="填写方便联系到你的方式">',
             { hint: '发布新信息时自动带入，已有发布的联系方式可在信息编辑页中更新。' }) +
-        '<div id="profile-feedback" class="small" role="status"></div>' +
-        '<div class="form-actions"><button class="btn btn-primary" type="submit">保存资料</button></div></form></div>';
+        '<div class="form-actions"><span id="profile-feedback" class="small" role="status"></span>' +
+        '<button class="btn btn-primary" type="submit">保存资料</button></div></div></form></div>';
 
     const form = el.querySelector('#profile-form');
     form.addEventListener('submit', async event => {
@@ -849,9 +929,24 @@ export async function profileView(ctx) {
 
 /* ================================ 我的认领 ================================ */
 
-export async function myClaimsView(ctx) {
+const claimStages = [
+    { value: '', text: '全部' },
+    { value: 'PENDING', text: '待审核' },
+    { value: 'APPROVED', text: '待交接' },
+    { value: 'HANDED', text: '已交接' },
+    { value: 'ENDED', text: '已结束' }
+];
+
+function claimStage(status) {
+    return ['PENDING', 'APPROVED', 'HANDED'].includes(status) ? status : 'ENDED';
+}
+
+export async function myClaimsView(ctx, active = '') {
     const el = ctx.el;
-    el.innerHTML = pageHead('我的认领', '只显示你自己提交的申请') + '<div id="list-area">' + loadingHtml() + '</div>';
+    el.classList.add('workspace', 'claims-workspace');
+    el.innerHTML = workspaceHeader('我的认领', '查看你提交的申请、审核结果和交接进度。',
+        '<a class="btn btn-ghost" href="#/items">浏览校园信息 <span aria-hidden="true">↗</span></a>') +
+        '<div id="list-area" class="workspace-content">' + loadingHtml() + '</div>';
 
     const area = el.querySelector('#list-area');
     let claims;
@@ -863,41 +958,38 @@ export async function myClaimsView(ctx) {
     }
 
     if (!claims.length) {
-        area.innerHTML = emptyState('🙋', '还没有提交过认领',
-            '在公开列表里找到自己的东西，进入详情页点「我要认领」。',
-            '<a class="btn btn-primary" href="#/items">去看看</a>');
+        area.innerHTML = workspaceEmpty('还没有认领记录',
+            '在信息广场找到自己的物品后，可以进入详情提交认领申请。',
+            '<a class="btn btn-primary" href="#/items">前往信息广场</a>');
         return;
     }
 
-    area.innerHTML = '<div class="stack">' + claims.map(c => {
-        const title = c.itemStatus === 'PUBLIC'
-            ? '<a href="#/items/' + c.itemId + '">' + esc(c.itemTitle) + '</a>'
-            : esc(c.itemTitle);
-        return '<article class="card claim-card">' +
-            '<div class="claim-head">' +
-            '<div class="row"><span class="claim-title">' + title + '</span>' +
-            typePill(c.itemType) + claimStatusPill(c.status) + '</div>' +
-            '<span class="muted small">提交于 ' + esc(fmtTime(c.createdAt)) + '</span>' +
-            '</div>' +
-            '<div class="claim-body">' +
-            '<div class="claim-block"><div class="k">我的证明</div><div class="v">' + escLines(c.proof) + '</div></div>' +
-            '<div class="claim-block"><div class="k">验证问题回答</div><div class="v">' +
-            (c.answer ? escLines(c.answer) : '<span class="muted">未填写</span>') + '</div></div>' +
-            '</div>' +
-            (c.reviewOpinion
-                ? '<div class="note' + (c.status === 'REJECTED' || c.status === 'REVOKED' ? ' note-warn' : '') +
-                '"><div><strong>处理意见：</strong>' + esc(c.reviewOpinion) + '</div></div>'
-                : '') +
-            (c.status === 'HANDED'
-                ? '<div class="note note-ok"><div>已完成交接' + (c.handoverByName ? '（经办：' + esc(c.handoverByName) + '）' : '') + '</div></div>'
-                : '') +
-            (c.status === 'PENDING'
-                ? '<div class="row"><button class="btn btn-sm btn-danger" data-cancel="' + c.id + '">取消申请</button></div>'
-                : '') +
-            '</article>';
-    }).join('') + '</div>';
+    const counts = { '': claims.length, PENDING: 0, APPROVED: 0, HANDED: 0, ENDED: 0 };
+    claims.forEach(claim => { counts[claimStage(claim.status)] += 1; });
+    area.innerHTML = '<div class="chips workspace-filters" id="claim-status" role="group" aria-label="认领进度">' +
+        statusChips(claimStages, active, counts) + '</div><div id="claim-records" class="stack" aria-live="polite"></div>';
+
+    const records = area.querySelector('#claim-records');
+    const renderRecords = () => {
+        const visible = active ? claims.filter(claim => claimStage(claim.status) === active) : claims;
+        records.innerHTML = visible.length
+            ? visible.map(claimRecord).join('')
+            : workspaceEmpty('没有这个状态的申请', '可以切换进度，查看其他认领记录。');
+    };
+    renderRecords();
 
     area.addEventListener('click', async e => {
+        const filter = e.target.closest('[data-status]');
+        if (filter) {
+            active = filter.dataset.status;
+            area.querySelectorAll('[data-status]').forEach(button => {
+                button.classList.toggle('active', button === filter);
+                button.setAttribute('aria-pressed', String(button === filter));
+            });
+            renderRecords();
+            return;
+        }
+
         const btn = e.target.closest('[data-cancel]');
         if (!btn) return;
         const ok = await confirmBox({
@@ -910,9 +1002,41 @@ export async function myClaimsView(ctx) {
         try {
             await api('/api/claims/' + btn.dataset.cancel + '/cancel', { method: 'POST' });
             toast('已取消申请');
-            myClaimsView(ctx);
+            await myClaimsView(ctx, active);
+            el.querySelector('#claim-status .active')?.focus({ preventScroll: true });
         } catch (err) {
             toast(err.message, 'error');
         }
     });
+}
+
+function claimRecord(c) {
+    const title = c.itemStatus === 'PUBLIC'
+            ? '<a href="#/items/' + c.itemId + '">' + esc(c.itemTitle) + '</a>'
+            : esc(c.itemTitle);
+    const activeStage = { PENDING: '等待管理员核验', APPROVED: '审核通过，等待线下交接', HANDED: '物品已完成交接' }[c.status];
+    return '<article class="card claim-card workspace-claim">' +
+            '<div class="claim-head">' +
+            '<div class="claim-heading"><h2 class="claim-title">' + title + '</h2>' +
+            '<p class="claim-meta">申请 #' + esc(c.id) + ' · 提交于 ' + esc(fmtTime(c.createdAt)) + '</p></div>' +
+            '<div class="row claim-state">' + typePill(c.itemType) + claimStatusPill(c.status) + '</div>' +
+            '</div>' +
+            (activeStage ? '<p class="claim-current"><span aria-hidden="true"></span>' + activeStage + '</p>' : '') +
+            '<details class="claim-disclosure"><summary>申请材料</summary>' +
+            '<div class="claim-body">' +
+            '<div class="claim-block"><div class="k">我的证明</div><div class="v">' + escLines(c.proof) + '</div></div>' +
+            '<div class="claim-block"><div class="k">验证问题回答</div><div class="v">' +
+            (c.answer ? escLines(c.answer) : '<span class="muted">未填写</span>') + '</div></div>' +
+            '</div></details>' +
+            (c.reviewOpinion
+                ? '<div class="note' + (c.status === 'REJECTED' || c.status === 'REVOKED' ? ' note-warn' : '') +
+                '"><div><strong>处理意见：</strong>' + esc(c.reviewOpinion) + '</div></div>'
+                : '') +
+            (c.status === 'HANDED'
+                && c.handoverByName ? '<p class="small muted">交接经办：' + esc(c.handoverByName) + '</p>'
+                : '') +
+            (c.status === 'PENDING'
+                ? '<div class="row"><button class="btn btn-sm btn-danger" data-cancel="' + c.id + '">取消申请</button></div>'
+                : '') +
+            '</article>';
 }

@@ -95,8 +95,9 @@ export async function api(path, options = {}) {
     const { method = 'GET', query, body } = options;
     const isFormData = body instanceof FormData;
     const headers = { Accept: 'application/json' };
+    const token = session.token;
     if (body !== undefined && !isFormData) headers['Content-Type'] = 'application/json';
-    if (session.token) headers.Authorization = session.token;
+    if (token) headers.Authorization = token;
 
     let res;
     try {
@@ -120,7 +121,7 @@ export async function api(path, options = {}) {
         throw new ApiError(-1, '服务端响应格式异常');
     }
     if (payload.code !== 0) {
-        if (payload.code === 401) {
+        if (payload.code === 401 && token && session.token === token) {
             session.clear();
             if (unauthorizedHandler) unauthorizedHandler();
         }

@@ -6,17 +6,25 @@
 import { api, toast, go, openModal, confirmBox, promptBox, bindPager, errorState } from './core.js';
 import {
     esc, escLines, fmtTime, relTime, typePill, typeText, itemStatusPill, claimStatusPill,
-    emptyState, loadingHtml, pagerHtml, actionLabel, TARGET_LABEL, itemStatusText, itemImage
+    loadingHtml, pagerHtml, actionLabel, TARGET_LABEL, itemStatusText, itemImage,
+    statusChips, workspaceHeader, workspaceEmpty
 } from './tpl.js';
 
 const str = v => (v === null || v === undefined ? '' : String(v).trim());
 
-function pageHead(title, sub, actions) {
-    return '<div class="page-head">' +
-        '<div><h1 class="page-title">' + esc(title) + '</h1>' +
-        (sub ? '<p class="page-sub">' + sub + '</p>' : '') + '</div>' +
-        (actions ? '<div class="row">' + actions + '</div>' : '') +
-        '</div>';
+const adminSections = [
+    ['#/admin', '工作台'],
+    ['#/admin/items', '信息审核'],
+    ['#/admin/claims', '认领处理'],
+    ['#/admin/logs', '操作日志']
+];
+
+function adminHeader(el, active, title, description) {
+    el.classList.add('workspace', 'admin-workspace');
+    return workspaceHeader(title, description, '<a class="btn btn-ghost" href="#/items">信息广场 <span aria-hidden="true">↗</span></a>') +
+        '<nav class="admin-sections" aria-label="管理工作区">' + adminSections.map(([href, label]) =>
+            '<a href="' + href + '"' + (active === href ? ' aria-current="page"' : '') + '>' + label + '</a>'
+        ).join('') + '</nav>';
 }
 
 function kv(rows) {
@@ -34,7 +42,7 @@ function block(label, value, fallback) {
 function distribution(title, values) {
     const entries = values || [];
     const maximum = Math.max(1, ...entries.map(entry => Number(entry.count) || 0));
-    return '<section class="card"><div class="card-head"><span class="card-title">' + esc(title) + '</span>' +
+    return '<section class="card"><div class="card-head"><h2 class="card-title">' + esc(title) + '</h2>' +
         '<span class="small muted">已公开信息</span></div><div class="card-body distribution">' +
         (entries.length ? entries.map(entry => '<div class="distribution-row"><span title="' + esc(entry.name) + '">' + esc(entry.name) + '</span>' +
             '<div class="distribution-track"><div style="width:' + ((Number(entry.count) || 0) / maximum * 100) + '%"></div></div>' +
@@ -46,7 +54,8 @@ function distribution(title, values) {
 
 export async function dashboardView(ctx) {
     const el = ctx.el;
-    el.innerHTML = pageHead('管理后台', '审核信息、处理认领、确认交接') + loadingHtml('正在汇总数据…');
+    const header = adminHeader(el, '#/admin', '管理工作台', '集中处理发布审核、认领核验和线下交接。');
+    el.innerHTML = header + loadingHtml('正在汇总数据…');
 
     let stats;
     let logs;
@@ -58,27 +67,21 @@ export async function dashboardView(ctx) {
         stats = result[0];
         logs = result[1];
     } catch (err) {
-        el.innerHTML = errorState(err.message);
+        el.innerHTML = header + errorState(err.message);
         return;
     }
 
-    el.innerHTML = pageHead('管理后台', '审核信息、处理认领、确认交接') +
-        '<div class="stats">' +
-        '<a class="stat" href="#/admin/items?status=PUBLIC&type=FOUND"><div class="stat-label">公开拾物</div>' +
-        '<div class="stat-value">' + stats.publicFoundCount + '</div>' +
-        '<div class="stat-foot">查看正在寻找主人的物品 →</div></a>' +
-        '<a class="stat" href="#/admin/items?status=CLAIMED&type=FOUND"><div class="stat-label">已领取拾物</div>' +
-        '<div class="stat-value">' + stats.claimedFoundCount + '</div>' +
-        '<div class="stat-foot">查看已完成交接的物品 →</div></a>' +
-        '<a class="stat" href="#/admin/claims?status=PENDING"><div class="stat-label">待审核认领</div>' +
-        '<div class="stat-value">' + stats.pendingClaimCount + '</div>' +
-        '<div class="stat-foot">进入认领审核 →</div></a>' +
+    el.innerHTML = header + '<div class="workspace-content">' +
+        '<div class="stats admin-stats">' +
+        dashboardStat('#/admin/claims?status=PENDING', '待审核认领', stats.pendingClaimCount, '处理待审申请', 'pending') +
+        dashboardStat('#/admin/items?status=PUBLIC&type=FOUND', '已公开拾物', stats.publicFoundCount, '查看公开记录', 'public') +
+        dashboardStat('#/admin/items?status=CLAIMED&type=FOUND', '已领取拾物', stats.claimedFoundCount, '查看已交接记录', 'handed') +
         '</div>' +
         '<div class="analytics-grid">' + distribution('物品类别分布', stats.categoryCounts) + distribution('校园地点分布', stats.locationCounts) + '</div>' +
 
-        '<div class="detail" style="margin-top:20px">' +
+        '<div class="detail admin-overview">' +
         '<div class="detail-main">' +
-        '<section class="card"><div class="card-head"><span class="card-title">最近操作</span>' +
+        '<section class="card"><div class="card-head"><h2 class="card-title">最近操作</h2>' +
         '<a class="btn btn-sm btn-ghost" href="#/admin/logs">全部日志</a></div>' +
         '<div class="card-body">' +
         (logs.length ? '<div class="timeline">' + logs.map(logItem).join('') + '</div>'
@@ -87,17 +90,18 @@ export async function dashboardView(ctx) {
         '</div>' +
 
         '<aside class="detail-side">' +
-        '<section class="card card-pad stack"><div class="card-title">快捷操作</div>' +
+        '<section class="card card-pad stack"><h2 class="card-title">快捷操作</h2>' +
         '<div class="action-stack">' +
         '<a class="btn btn-primary" href="#/admin/items?status=PENDING">审核待审信息</a>' +
         '<a class="btn btn-ghost" href="#/admin/claims?status=PENDING">处理待审认领</a>' +
         '<a class="btn btn-ghost" href="#/admin/claims?status=APPROVED">确认交接</a>' +
-        '<a class="btn btn-soft" href="#/items">浏览公开列表</a>' +
-        '</div></section>' +
-        '<section class="card card-pad stack"><div class="card-title">审核口径</div>' +
-        '<div class="small muted">信息通过后才会进入公开列表；驳回必须填写意见，发布者改完可重新送审。' +
-        '认领通过前先核对「申请人证明」与「物品隐藏特征 / 参考答案」。</div></section>' +
-        '</aside></div>';
+        '</div></section></aside></div></div>';
+}
+
+function dashboardStat(href, title, value, action, tone) {
+    return '<a class="stat admin-stat admin-stat-' + tone + '" href="' + href + '">' +
+        '<span class="stat-label">' + title + '</span><strong class="stat-value">' + esc(value) + '</strong>' +
+        '<span class="stat-foot">' + action + ' <span aria-hidden="true">→</span></span></a>';
 }
 
 function logItem(log) {
@@ -140,13 +144,8 @@ export async function itemsView(ctx) {
         return '/admin/items?' + params.toString();
     };
 
-    const chips = ITEM_FILTERS.map(f =>
-        '<button type="button" class="chip' + (status === f.value ? ' active' : '') +
-        '" data-status="' + f.value + '">' + f.text + '</button>').join('');
-
-    el.innerHTML = pageHead('信息审核', '这里能看到联系方式、隐藏特征和验证答案',
-        '<a class="btn btn-ghost" href="#/admin">返回概览</a>') +
-        '<div class="chips" id="status-chips" style="margin-bottom:14px">' + chips + '</div>' +
+    el.innerHTML = adminHeader(el, '#/admin/items', '信息审核', '核对发布内容后公开或驳回，可在详情中查看非公开字段。') +
+        '<div class="chips workspace-filters" id="status-chips" role="group" aria-label="信息审核状态">' + statusChips(ITEM_FILTERS, status) + '</div>' +
         '<form class="toolbar" id="filter-form">' +
         '<select class="select" name="type" aria-label="类型">' +
         '<option value="">全部类型</option>' +
@@ -157,7 +156,7 @@ export async function itemsView(ctx) {
         '<button class="btn btn-primary" type="submit">筛选</button>' +
         '<a class="btn btn-ghost" href="#/admin/items?status=PENDING">重置</a>' +
         '</form>' +
-        '<div id="table-area">' + loadingHtml() + '</div>';
+        '<div id="table-area" class="workspace-content">' + loadingHtml() + '</div>';
 
     el.querySelector('#status-chips').addEventListener('click', e => {
         const btn = e.target.closest('button[data-status]');
@@ -183,7 +182,7 @@ export async function itemsView(ctx) {
     }
 
     if (!data.records.length) {
-        area.innerHTML = emptyState('🗂️', '没有符合条件的信息', '换个状态或清空关键词再试试。');
+        area.innerHTML = workspaceEmpty('没有符合条件的信息', '可以切换状态，或清空关键词重新筛选。');
         return;
     }
 
@@ -193,20 +192,20 @@ export async function itemsView(ctx) {
             acts.push('<button class="btn btn-sm btn-ok" data-pass="' + it.id + '">通过</button>');
             acts.push('<button class="btn btn-sm btn-danger" data-reject="' + it.id + '">驳回</button>');
         }
-        return '<tr>' +
-            '<td class="cell-title"><a href="#/items/' + it.id + '">' + esc(it.title) + '</a>' +
+        return '<tr role="row">' +
+            '<td class="cell-title" role="cell"><a href="#/items/' + it.id + '">' + esc(it.title) + '</a>' +
             '<div class="small muted">' + esc(it.category || '—') + ' · #' + it.id + '</div></td>' +
-            '<td>' + typePill(it.type) + '</td>' +
-            '<td>' + itemStatusPill(it.status) + '</td>' +
-            '<td>' + esc(it.publisherName || '—') + '</td>' +
-            '<td class="nowrap muted small">' + esc(fmtTime(it.createdAt)) + '</td>' +
-            '<td><div class="row-actions">' + acts.join('') + '</div></td>' +
+            '<td role="cell" data-label="类型">' + typePill(it.type) + '</td>' +
+            '<td role="cell" data-label="状态">' + itemStatusPill(it.status) + '</td>' +
+            '<td role="cell" data-label="发布者">' + esc(it.publisherName || '—') + '</td>' +
+            '<td role="cell" data-label="发布时间" class="nowrap muted small">' + esc(fmtTime(it.createdAt)) + '</td>' +
+            '<td role="cell" class="workspace-table-actions"><div class="row-actions">' + acts.join('') + '</div></td>' +
             '</tr>';
     }).join('');
 
-    area.innerHTML = '<div class="card table-wrap"><table class="table">' +
-        '<thead><tr><th>标题</th><th>类型</th><th>状态</th><th>发布者</th><th>发布时间</th><th>操作</th></tr></thead>' +
-        '<tbody>' + rows + '</tbody></table></div>' +
+    area.innerHTML = '<div class="card table-wrap"><table class="table workspace-table" role="table" aria-label="信息审核记录">' +
+        '<thead><tr><th scope="col">标题</th><th scope="col">类型</th><th scope="col">状态</th><th scope="col">发布者</th><th scope="col">发布时间</th><th scope="col">操作</th></tr></thead>' +
+        '<tbody role="rowgroup">' + rows + '</tbody></table></div>' +
         pagerHtml({ page: data.page, size: data.size, total: data.total });
 
     bindPager(el, p => go(toHash({ page: p })));
@@ -378,19 +377,14 @@ export async function claimsView(ctx) {
         return '/admin/claims?' + params.toString();
     };
 
-    const chips = CLAIM_FILTERS.map(f =>
-        '<button type="button" class="chip' + (status === f.value ? ' active' : '') +
-        '" data-status="' + f.value + '">' + f.text + '</button>').join('');
-
-    el.innerHTML = pageHead('认领处理', '核对证明与隐藏特征，通过后到线下交接',
-        '<a class="btn btn-ghost" href="#/admin">返回概览</a>') +
-        '<div class="chips" id="status-chips" style="margin-bottom:14px">' + chips + '</div>' +
+    el.innerHTML = adminHeader(el, '#/admin/claims', '认领处理', '核对认领材料，审核通过后确认线下交接。') +
+        '<div class="chips workspace-filters" id="status-chips" role="group" aria-label="认领审核状态">' + statusChips(CLAIM_FILTERS, status) + '</div>' +
         '<form class="toolbar" id="filter-form">' +
         '<input class="input" name="itemId" value="' + esc(itemId) + '" inputmode="numeric" placeholder="按物品 ID 筛选" aria-label="物品 ID">' +
         '<button class="btn btn-primary" type="submit">筛选</button>' +
         '<a class="btn btn-ghost" href="#/admin/claims?status=PENDING">重置</a>' +
         '</form>' +
-        '<div id="table-area">' + loadingHtml() + '</div>';
+        '<div id="table-area" class="workspace-content">' + loadingHtml() + '</div>';
 
     el.querySelector('#status-chips').addEventListener('click', e => {
         const btn = e.target.closest('button[data-status]');
@@ -422,18 +416,18 @@ export async function claimsView(ctx) {
     }
 
     if (!data.records.length) {
-        area.innerHTML = emptyState('📭', '没有符合条件的申请', '切换状态看看，或者等学生提交新的认领。');
+        area.innerHTML = workspaceEmpty('没有符合条件的申请', '可以切换状态或清空物品编号，查看其他认领申请。');
         return;
     }
 
     const rows = data.records.map(c =>
-        '<tr>' +
-        '<td class="cell-title"><a href="#/items/' + c.itemId + '">' + esc(c.itemTitle) + '</a>' +
+        '<tr role="row">' +
+        '<td class="cell-title" role="cell"><a href="#/items/' + c.itemId + '">' + esc(c.itemTitle) + '</a>' +
         '<div class="small muted">物品 #' + c.itemId + ' · ' + typeText(c.itemType) + '</div></td>' +
-        '<td>' + esc(c.applicantName || '—') + '</td>' +
-        '<td>' + claimStatusPill(c.status) + '</td>' +
-        '<td class="nowrap muted small">' + esc(fmtTime(c.createdAt)) + '</td>' +
-        '<td><div class="row-actions">' +
+        '<td role="cell" data-label="申请人">' + esc(c.applicantName || '—') + '</td>' +
+        '<td role="cell" data-label="状态">' + claimStatusPill(c.status) + '</td>' +
+        '<td role="cell" class="nowrap muted small" data-label="提交时间">' + esc(fmtTime(c.createdAt)) + '</td>' +
+        '<td role="cell" class="workspace-table-actions"><div class="row-actions">' +
         '<button class="btn btn-sm btn-ghost" data-detail="' + c.id + '">详情</button>' +
         (c.status === 'PENDING'
             ? '<button class="btn btn-sm btn-ok" data-pass="' + c.id + '">通过</button>' +
@@ -444,9 +438,9 @@ export async function claimsView(ctx) {
             : '') +
         '</div></td></tr>').join('');
 
-    area.innerHTML = '<div class="card table-wrap"><table class="table">' +
-        '<thead><tr><th>物品</th><th>申请人</th><th>状态</th><th>提交时间</th><th>操作</th></tr></thead>' +
-        '<tbody>' + rows + '</tbody></table></div>' +
+    area.innerHTML = '<div class="card table-wrap"><table class="table workspace-table" role="table" aria-label="认领审核记录">' +
+        '<thead><tr><th scope="col">物品</th><th scope="col">申请人</th><th scope="col">状态</th><th scope="col">提交时间</th><th scope="col">操作</th></tr></thead>' +
+        '<tbody role="rowgroup">' + rows + '</tbody></table></div>' +
         pagerHtml({ page: data.page, size: data.size, total: data.total });
 
     bindPager(el, p => go(toHash({ page: p })));
@@ -620,14 +614,13 @@ export async function logsView(ctx) {
     const el = ctx.el;
     const limit = [20, 50, 100].includes(Number(ctx.query.limit)) ? Number(ctx.query.limit) : 50;
 
-    el.innerHTML = pageHead('操作日志', '最近 ' + limit + ' 条审核与交接记录',
-        '<a class="btn btn-ghost" href="#/admin">返回概览</a>') +
-        '<div class="toolbar">' +
-        '<div class="seg" id="limit-seg">' +
+    el.innerHTML = adminHeader(el, '#/admin/logs', '操作日志', '查看认领、审核与交接记录，按最近操作排序。') +
+        '<div class="toolbar workspace-log-toolbar">' +
+        '<div class="seg" id="limit-seg" role="group" aria-label="显示记录数">' +
         [20, 50, 100].map(n => '<button type="button" data-limit="' + n + '" class="' +
-            (n === limit ? 'active' : '') + '">最近 ' + n + ' 条</button>').join('') +
+            (n === limit ? 'active' : '') + '" aria-pressed="' + (n === limit) + '">最近 ' + n + ' 条</button>').join('') +
         '</div></div>' +
-        '<div id="log-area">' + loadingHtml() + '</div>';
+        '<div id="log-area" class="workspace-content">' + loadingHtml() + '</div>';
 
     el.querySelector('#limit-seg').addEventListener('click', e => {
         const btn = e.target.closest('button[data-limit]');
@@ -644,6 +637,7 @@ export async function logsView(ctx) {
     }
 
     area.innerHTML = logs.length
-        ? '<div class="card card-pad"><div class="timeline">' + logs.map(logItem).join('') + '</div></div>'
-        : emptyState('🧾', '还没有日志', '审核信息、提交认领、确认交接后这里会出现记录。');
+        ? '<section class="card"><div class="card-head"><h2 class="card-title">操作记录</h2><span class="small muted">' +
+            logs.length + ' 条</span></div><div class="card-body timeline">' + logs.map(logItem).join('') + '</div></section>'
+        : workspaceEmpty('还没有操作日志', '审核信息、提交认领或确认交接后，这里会显示相应的记录。');
 }

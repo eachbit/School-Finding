@@ -23,6 +23,9 @@ export const CLAIM_STATUS = {
 };
 
 export const ACTION_LABEL = {
+    ITEM_CREATE: '发布信息',
+    ITEM_UPDATE: '编辑信息',
+    ITEM_REOPEN: '重新发布',
     ITEM_REVIEW: '信息审核',
     ITEM_CLOSE: '信息关闭',
     CLAIM_SUBMIT: '提交认领',
@@ -181,7 +184,7 @@ export function itemCard(item) {
         ? esc(item.publisherName) + ' · ' + esc(fmtDate(item.createdAt))
         : '发布于 ' + esc(fmtDate(item.createdAt));
     return '<article class="item-card">' +
-        '<a class="item-visual" href="#/items/' + encodeURIComponent(id) + '" aria-label="查看' + esc(item.title) + '">' + itemImage(item) + '</a>' +
+        '<a class="item-visual" href="#/items/' + encodeURIComponent(id) + '" aria-label="查看' + esc(item.title) + '">' + cardThumbnail(item) + '</a>' +
         '<div class="item-content">' +
         '<div class="item-card-top">' + typePill(item.type) +
         '<span class="item-cat">' + esc(item.category || '未分类') + '</span></div>' +
@@ -218,6 +221,28 @@ export function itemImage(item) {
         '<span>' + esc(item.category || '物品') + ' · 暂无照片</span></div>';
 }
 
+const categoryIcons = {
+    '雨具': 'M3 12a9 9 0 0 1 18 0H3Zm9 0v6a2 2 0 1 0 4 0M12 3V2',
+    '电子设备': 'M8 4h8a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Zm3 13h2',
+    '箱包': 'M8 8V6a4 4 0 0 1 8 0v2M5 8h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2Zm3 4v5m8-5v5',
+    '证件': 'M4 5h16v14H4zM7 15c0-3 5-3 5 0M9.5 12a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3ZM15 10h2m-2 4h2',
+    '钥匙': 'M13 10a5 5 0 1 0-3 4.6L12 17h3v3h5v-4l-6.8-6.2ZM8 10h.01',
+    '书籍': 'M12 6c-3-2-6-2-9-1v14c3-1 6-1 9 1 3-2 6-2 9-1V5c-3-1-6-1-9 1Zm0 0v14',
+    '衣物': 'm8 4-5 3 2 5 3-1v9h8v-9l3 1 2-5-5-3c-1 3-7 3-8 0Z',
+    '卡片': 'M4 6h16v12H4zM4 10h16M7 14h4'
+};
+
+function cardThumbnail(item) {
+    if (safeImageUrl(item.imageUrl)) return itemImage(item);
+    const icon = Object.hasOwn(categoryIcons, item.category)
+        ? categoryIcons[item.category]
+        : 'm4 8 8-4 8 4v8l-8 4-8-4V8Zm0 0 8 4 8-4m-8 4v8';
+    const tone = Math.max(0, CATEGORIES.indexOf(item.category)) % 4;
+    return '<div class="item-placeholder category-' + tone + '">' +
+        '<svg class="placeholder-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="' + icon + '"/></svg>' +
+        '<span>暂无照片</span></div>';
+}
+
 export function scoreRing(score) {
     const value = Math.max(0, Math.min(100, Number(score) || 0));
     return '<div class="score" style="--p:' + value + '"><span>' + value + '</span></div>';
@@ -232,9 +257,23 @@ export function categoryOptions(selected) {
 export function statusChips(options, active, counts) {
     return options.map(opt => {
         const count = counts && counts[opt.value] !== undefined ? counts[opt.value] : null;
-        return '<button type="button" class="chip' + (String(active || '') === String(opt.value) ? ' active' : '') + '"' +
+        const selected = String(active || '') === String(opt.value);
+        return '<button type="button" class="chip' + (selected ? ' active' : '') + '" aria-pressed="' + selected + '"' +
             ' data-status="' + esc(opt.value) + '">' + esc(opt.text) +
             (count === null ? '' : ' <span class="n">' + count + '</span>') +
             '</button>';
     }).join('');
+}
+
+export function workspaceHeader(title, description, actions = '') {
+    return '<header class="workspace-head"><div>' +
+        '<h1 class="page-title">' + esc(title) + '</h1>' +
+        '<p class="page-sub">' + esc(description) + '</p></div>' +
+        (actions ? '<div class="row workspace-actions">' + actions + '</div>' : '') + '</header>';
+}
+
+export function workspaceEmpty(title, description, actions = '') {
+    return '<section class="empty workspace-empty">' +
+        '<span class="workspace-empty-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 5h16v14H4zM8 9h8m-8 4h5"/></svg></span>' +
+        '<h2>' + esc(title) + '</h2><p>' + esc(description) + '</p>' + actions + '</section>';
 }
